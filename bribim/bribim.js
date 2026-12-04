@@ -341,8 +341,8 @@
   //  3D 창 높이 = 폭의 9/16 (창이 낮으면 남는 높이까지) · 왼쪽 목록은 그 높이와 같게 (PLATE3D 와 같은 규칙)
   function fit() {
     var v = el('bbView'), s = el('bbSide'); if (!v || !s || !v.offsetParent) return;
-    var top = v.getBoundingClientRect().top + (window.pageYOffset || 0), avail = window.innerHeight - top - 22, h = Math.round(clamp(v.clientWidth * 9 / 16, 360, Math.max(360, avail)));
-    v.style.height = h + 'px'; s.style.height = h + 'px';
+    var top = v.getBoundingClientRect().top + (window.pageYOffset || 0), avail = window.innerHeight - top - 22, stacked = window.innerWidth <= 900, h = Math.round(stacked ? clamp(v.clientWidth * 9 / 16, 300, 560) : Math.max(420, avail));   // 넓은 화면 = 창 아래 끝까지
+    v.style.height = h + 'px'; s.style.height = stacked ? '' : h + 'px';
     if (three) { three.renderer.setSize(v.clientWidth, h); three.cam.aspect = v.clientWidth / h; three.cam.updateProjectionMatrix(); three.dirty = true; }
   }
   function init3d() {

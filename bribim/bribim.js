@@ -139,9 +139,9 @@
   function html() {
     return '<div class="bb-root">' +
       '<div class="bb-bar">' +
-      '  <span class="bb-menu"><button type="button" class="accent" data-menu="file">File ▾</button><span class="bb-drop" data-drop="file">' +
+      '  <span class="bb-menu"><button type="button" class="accent" data-menu="file">File <span class="car">&#9662;</span></button><span class="bb-drop" data-drop="file">' +
       '    <button type="button" data-act="reset">처음 값으로</button><button type="button" data-act="savejson">파일로 저장 (.json)</button><button type="button" data-act="openjson">파일 열기 (.json)</button></span></span>' +
-      '  <span class="bb-menu"><button type="button" data-menu="view">View ▾</button><span class="bb-drop" data-drop="view">' +
+      '  <span class="bb-menu"><button type="button" data-menu="view">View <span class="car">&#9662;</span></button><span class="bb-drop" data-drop="view">' +
       ['ISO', 'TOP', 'SIDE', 'FRONT'].map(function (v) { return '<button type="button" data-view="' + v + '">' + v + '</button>'; }).join('') + '<button type="button" data-act="fit">화면에 맞춤</button></span></span>' +
       '  <i class="sep"></i>' +
       LAYER_NAMES.map(function (l) { return '<label class="chk"><input type="checkbox" data-layer="' + l[0] + '"' + (layers[l[0]] ? ' checked' : '') + '> ' + l[1] + '</label>'; }).join('') +
@@ -455,13 +455,13 @@
     '.bb-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:#fff;border:1px solid var(--hair);border-radius:10px;padding:8px 12px}' +
     '.bb-bar .sep{width:1px;height:20px;background:var(--hair);margin:0 2px;flex:0 0 auto}' +
     '.bb-bar button{font:inherit;font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#334155;background:#fff;border:1px solid var(--line);border-radius:6px;padding:5px 12px;cursor:pointer;flex:0 0 auto;transition:background .12s,box-shadow .12s}' +
-    '.bb-bar button:hover{background:#f1f5f9;box-shadow:0 2px 6px rgba(15,23,42,.12)}.bb-bar button.accent{background:var(--dim);border-color:var(--dim);color:#fff;min-width:74px}.bb-bar button.accent:hover{background:#1d4ed8}' +
-    '.bb-bar button.guide{text-transform:none;letter-spacing:0;font-size:12px;font-weight:600}.bb-bar button.guide.ex{color:#047857;border-color:#a7f3d0;background:#ecfdf5}.bb-bar button.guide.ex:hover{background:#d1fae5}' +
+    '.bb-bar button:hover{background:#f1f5f9;box-shadow:0 2px 6px rgba(15,23,42,.12)}.bb-bar button.accent{background:var(--dim);border-color:var(--dim);color:#fff}.bb-bar .bb-menu>button{min-width:102px;font-size:12px;font-weight:600;text-transform:none;letter-spacing:0}.bb-menu .car{font-size:9px;margin-left:3px;opacity:.85}.bb-bar button.accent:hover{background:#1d4ed8}' +
+    '.bb-bar button.guide{text-transform:none;letter-spacing:0;font-size:12px;font-weight:600;min-width:102px}.bb-bar button.guide.ex{color:#047857;border-color:#a7f3d0;background:#ecfdf5}.bb-bar button.guide.ex:hover{background:#d1fae5}' +
     '.bb-bar .chk{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:#475569;cursor:pointer;padding:5px 9px;border:1px solid var(--line);border-radius:6px;background:#fff;flex:0 0 auto}.bb-bar .chk:hover{background:#f1f5f9}' +
     '.bb-bar input[type=checkbox]{accent-color:var(--dim);cursor:pointer;margin:0}' +
     '.bb-name{margin-left:auto;border:1px solid var(--line);border-radius:6px;padding:5px 9px;font:inherit;font-size:12px;width:190px}' +
-    '.bb-menu{position:relative;flex:0 0 auto}.bb-drop{display:none;position:absolute;left:0;top:calc(100% + 4px);z-index:30;background:#fff;border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px rgba(15,23,42,.16);padding:5px;min-width:170px;flex-direction:column;gap:2px}' +
-    '.bb-drop.open{display:flex}.bb-drop button{border:0;text-align:left;text-transform:none;letter-spacing:0;font-size:12.5px;font-weight:500;padding:7px 10px;width:100%}.bb-drop button:hover{box-shadow:none;background:#eff6ff}' +
+    '.bb-menu{position:relative;flex:0 0 auto}.bb-drop{display:none;position:absolute;left:0;top:calc(100% + 5px);z-index:30;background:#fff;border:1px solid var(--line);border-radius:8px;box-shadow:0 10px 28px rgba(15,23,42,.18);padding:6px;min-width:200px;flex-direction:column;gap:2px}' +
+    '.bb-drop.open{display:flex}.bb-bar .bb-drop button{border:0;background:none;text-align:left;text-transform:none;letter-spacing:.02em;font-size:12.5px;font-weight:600;line-height:1.2;padding:11px 13px;width:100%;min-width:0}.bb-bar .bb-drop button:hover{box-shadow:none;background:#f1f5f9;color:#0f172a}' +
     '.bb-body{display:flex;gap:12px;padding-top:10px;align-items:flex-start}' +
     '.bb-side{width:320px;min-width:320px;height:480px;overflow-y:auto;background:#fff;border:1px solid var(--line);border-radius:10px;padding:11px 12px}.bb-side::-webkit-scrollbar{width:6px}.bb-side::-webkit-scrollbar-thumb{background:#cbd5e1;border-radius:4px}' +
     '.bb-result{border:1px solid;border-radius:8px;padding:8px 10px;font-size:11.5px;line-height:1.55;margin-bottom:10px}.bb-result.ok{border-color:#a7f3d0;background:#ecfdf5;color:#047857}.bb-result.warn{border-color:#fde68a;background:#fffbeb;color:#b45309}' +

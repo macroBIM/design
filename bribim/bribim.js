@@ -152,7 +152,7 @@
       '<div class="bb-body"><aside class="bb-side" id="bbSide"></aside>' +
       '<div class="bb-view" id="bbView"><div class="bb-view-msg" id="bbViewMsg">3D 를 불러오는 중…</div></div></div>' +
       '<div class="bb-pv" id="bbPv" style="display:none"><div class="bb-win" role="dialog"><header><b id="bbPvTitle"></b><span id="bbPvSub"></span><button type="button" class="pvbtn" data-act="closeedit" title="닫기 (Esc)">닫기 ✕</button></header>' +
-      '<div class="bb-win-body"><div class="bb-fig" id="bbFig"></div><div class="bb-form" id="bbForm"></div></div></div></div>' +
+      '<div class="bb-win-body"><div class="bb-form" id="bbForm"></div><div class="bb-fig" id="bbFig"></div></div></div></div>' +
       '</div>';
   }
 

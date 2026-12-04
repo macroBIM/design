@@ -341,7 +341,8 @@
   //  3D 창 높이 = 폭의 9/16 (창이 낮으면 남는 높이까지) · 왼쪽 목록은 그 높이와 같게 (PLATE3D 와 같은 규칙)
   function fit() {
     var v = el('bbView'), s = el('bbSide'); if (!v || !s || !v.offsetParent) return;
-    var top = v.getBoundingClientRect().top + (window.pageYOffset || 0), avail = window.innerHeight - top - 22, stacked = window.innerWidth <= 900, h = Math.round(stacked ? clamp(v.clientWidth * 9 / 16, 300, 560) : Math.max(420, avail));   // 넓은 화면 = 창 아래 끝까지
+    var top = v.getBoundingClientRect().top + (window.pageYOffset || 0), avail = window.innerHeight - top - 13 - 22,   // 13 = 바깥 틀 아래 안쪽 여백 + 테두리
+      stacked = window.innerWidth <= 900, h = Math.round(stacked ? clamp(v.clientWidth * 9 / 16, 300, 560) : Math.max(420, avail));   // 넓은 화면 = 창 아래 끝까지
     v.style.height = h + 'px'; s.style.height = stacked ? '' : h + 'px';
     if (three) { three.renderer.setSize(v.clientWidth, h); three.cam.aspect = v.clientWidth / h; three.cam.updateProjectionMatrix(); three.dirty = true; }
   }
@@ -447,7 +448,7 @@
   }
 
   // ── 스타일 (이 화면 것만 — 레이아웃 CSS 는 건드리지 않는다. 값은 PLATE3D 의 것을 따랐다) ──
-  var CSS = '.bb-root{--dim:#2563eb;--line:#cbd5e1;--hair:#e2e8f0;font-family:"Inter","Pretendard",system-ui,sans-serif;color:#182430;font-size:13px;position:relative}' +
+  var CSS = '.bb-root{--dim:#2563eb;--line:#cbd5e1;--hair:#e2e8f0;font-family:"Inter","Pretendard",system-ui,sans-serif;color:#182430;font-size:13px;position:relative;background:#f8fafc;border:1px solid #e3e6ea;border-radius:8px;padding:12px}' +
     '.bb-root *{box-sizing:border-box}' +
     '.bb-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:#fff;border:1px solid var(--hair);border-radius:10px;padding:8px 12px}' +
     '.bb-bar .sep{width:1px;height:20px;background:var(--hair);margin:0 2px;flex:0 0 auto}' +

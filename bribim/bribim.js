@@ -1,12 +1,16 @@
-/*  bribim.js — BriBIM (콘크리트 교량 BIM).  2026-12-03 첫 판 · 12-04 상부 네 단계.
+/*  bribim.js — BriBIM (콘크리트 교량 BIM).  2026-12-03 첫 판 · 12-04 상부 네 단계 · 12-04 화면을 PLATE3D 꼴로.
  *
- *  화면 = 왼쪽 단계 메뉴 · 가운데 입력 칸 · 오른쪽 3D.
- *  상부 : 선형 → 단면 → 거더 배치 → 바닥판 · 부대시설  (선형이 첫 단계이자 바탕 — 상부는 선형을 따라 만든다)
- *  하부 : PIER 화면에서 따로 만든다. 합칠 때 측점 · 좌우 거리 · 높이(받침표)만 넘긴다 (사용자 결정 2026-12-03).
+ *  화면 (PLATE3D 와 같은 구성 — 사용자 2026-12-04) :
+ *    위   도구줄 (File · View · 보이는 층 · Example)
+ *    왼쪽 목록 (선형 · 지점 · 거더 단면 · 거더 · 바닥판 · 수량)  — 3D 창과 높이가 같다
+ *    오른쪽 3D 창
+ *    세부 입력 = 목록의 줄을 누르면 뜨는 창 (그림 + 입력 칸 + 계산값)
+ *
+ *  범위 : 우선 상부까지만 — 선형 → 단면 → 거더 배치 → 바닥판 · 부대시설.  (하부 = PIER, 철근 = REBAR 화면에서 따로)
  *  첫 형식 : PSC 빔교 (I형 거더 여러 개 + 슬래브). 거더는 지간마다 곧은 단순보, 바닥판은 선형을 따라간다.
  *
  *  이 파일은 공개(화면)다. 계산 엔진은 여기 없다 — 들어 있는 것은 그리기용 기하와 개략 수량뿐.
- *  들머리 : window.BRIBIM.mount(rootId)   ·   모델 : window.BRIBIM.model  (단계 사이에 이어지는 값)
+ *  들머리 : window.BRIBIM.mount(rootId)   ·   모델 : window.BRIBIM.model
  *  좌표(3D) : x = 진행 방향 · y = 위 · z = 오른쪽(+) / 왼쪽(−).  단위 m.  단면 · 두께 입력은 mm.
  */
 (function () {
@@ -14,20 +18,8 @@
   var THREE_URLS = ['https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js', 'https://unpkg.com/three@0.128.0/build/three.min.js', 'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js'];
   var STORE_KEY = 'bribim.model.v2';
 
-  // ── 단계 ──────────────────────────────────────────────────────────────────
-  var STEPS = [
-    { group: '상부 (Superstructure)' },
-    { id: 'align', no: 1, name: '선형', en: 'Alignment', state: 'on' },
-    { id: 'section', no: 2, name: '단면', en: 'Girder section', state: 'on' },
-    { id: 'girder', no: 3, name: '거더 배치', en: 'Girder layout', state: 'on' },
-    { id: 'deck', no: 4, name: '바닥판 · 부대시설', en: 'Deck · barriers', state: 'on' },
-    //  하부(교대 · 교각) · 철근은 메뉴에서 뺐다 — 우선 상부까지만 (사용자 2026-12-04). 하부는 PIER, 철근은 REBAR 화면에서 따로. 받침표(3단계)가 하부로 넘길 값이다.
-    { group: '공통' },
-    { id: 'out', no: 5, name: '수량 · 내보내기', en: 'Quantities · export', state: 'soon', plan: ['콘크리트 · 철근 수량표 (개략 수량은 4단계에 있다)', '도면 (DXF)', 'IFC'] }
-  ];
-
-  // ── 모델 (단계 사이에 이어지는 값) ────────────────────────────────────────
-  //  section 의 치수는 **예시값**이다 — 표준도 값이 아니다.
+  // ── 모델 ──────────────────────────────────────────────────────────────────
+  //  section 의 미리 넣은 치수는 **예시값**이다 — 표준도 값이 아니다.
   var PRESETS = {
     'I 1800': { H: 1800, Bt: 800, Tt: 160, Ht: 100, Tw: 200, Bb: 660, Tb: 200, Hb: 180 },
     'I 2000': { H: 2000, Bt: 900, Tt: 180, Ht: 120, Tw: 220, Bb: 700, Tb: 220, Hb: 200 },
@@ -41,10 +33,15 @@
     girder: { n: 5, spacing: 2.5, offset: 0, gap: 0.05, bearing: 0.35, xmid: 1, xthk: 300 },
     deck: { slab: 240, haunch: 50, pave: 80, lw: 450, lh: 1000, rw: 450, rh: 1000 }
   };
+  var EXAMPLE = { name: '예제 — 곡선 3경간', align: { sta0: 1200, spans: '35 + 45 + 35', R: 250, turn: 'L', grade: 2.0, el0: 62.5, cross: 3.0, width: 12.4 },
+                  section: PRESETS['I 2400'], girder: { n: 6, spacing: 2.1, offset: 0, gap: 0.05, bearing: 0.4, xmid: 2, xthk: 300 }, deck: { slab: 240, haunch: 60, pave: 80, lw: 450, lh: 1000, rw: 450, rh: 1000 } };
+  var GROUPS = ['align', 'section', 'girder', 'deck'];
   var model = JSON.parse(JSON.stringify(DEF));
   var layers = { align: true, girder: true, xbeam: true, slab: true, pave: true, barrier: true };
   var LAYER_NAMES = [['align', '선형'], ['girder', '거더'], ['xbeam', '가로보'], ['slab', '바닥판'], ['pave', '포장'], ['barrier', '방호벽']];
-  var cur = 'align', root = null, three = null;
+  var COL = { girder: '#eef2f6', xbeam: '#c9d2dd', slab: '#b9c3cf', pave: '#4b5563', barrier: '#dfe5ec', cl: '#f87171', abut: '#2dd4bf', pier: '#60a5fa' };
+  var folds = { sup: false, bear: true };
+  var root = null, three = null, editing = null;
 
   function el(id) { return document.getElementById(id); }
   function esc(v) { return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
@@ -55,13 +52,13 @@
   function f3(v) { return (Math.round(v * 1000) / 1000).toFixed(3); }
   function staTxt(s) { var k = Math.floor(s / 1000), m = s - k * 1000; return k + '+' + (m < 100 ? (m < 10 ? '00' : '0') : '') + f2(m); }
   function save() { try { window.localStorage.setItem(STORE_KEY, JSON.stringify(model)); } catch (e) { /* 저장 못 해도 그대로 쓴다 */ } }
-  function load() {
-    try {
-      var s = window.localStorage.getItem(STORE_KEY); if (!s) return; var m = JSON.parse(s); if (!m || typeof m !== 'object') return;
-      ['align', 'section', 'girder', 'deck'].forEach(function (g) { if (m[g] && typeof m[g] === 'object') Object.keys(DEF[g]).forEach(function (k) { if (m[g][k] != null) model[g][k] = m[g][k]; }); });
-      if (typeof m.name === 'string') model.name = m.name;
-    } catch (e) { /* 깨진 저장값은 버린다 */ }
+  function take(m) {   // 바깥에서 온 값(저장 · 파일 · 예제)을 모델에 — 아는 칸만 받는다
+    if (!m || typeof m !== 'object') return false;
+    GROUPS.forEach(function (g) { if (m[g] && typeof m[g] === 'object') Object.keys(DEF[g]).forEach(function (k) { if (m[g][k] != null && typeof m[g][k] !== 'object') model[g][k] = m[g][k]; }); });
+    if (typeof m.name === 'string') model.name = m.name.slice(0, 80);
+    return true;
   }
+  function load() { try { var s = window.localStorage.getItem(STORE_KEY); if (s) take(JSON.parse(s)); } catch (e) { /* 깨진 저장값은 버린다 */ } }
 
   // ── 기하 (그리기용) ───────────────────────────────────────────────────────
   //  평면 : 직선 또는 원곡선 하나(반지름 R) · 종단 : 일정 경사.  완화곡선 · 종단곡선은 다음 판.
@@ -79,12 +76,12 @@
     //  노면 높이 차 : 직선 = 가운데가 높고 양쪽으로 내림 · 곡선 = 바깥쪽이 높다
     var crossY = function (o) { return R ? (a.turn === 'R' ? -1 : 1) * e * o : -e * Math.abs(o); };
     var pt = function (s, o, dy) { var p = at(s); return { x: p.x - Math.sin(p.th) * o, y: p.y + crossY(o) + (dy || 0), z: p.z + Math.cos(p.th) * o, th: p.th }; };
-    var sup = [], acc = 0;
-    for (var i = 0; i <= sp.length; i++) { var p = at(acc); p.name = i === 0 ? 'A1' : (i === sp.length ? 'A2' : 'P' + i); p.rel = acc; p.sta = num(a.sta0, 0) + acc; sup.push(p); if (i < sp.length) acc += sp[i]; }
+    var sup = [], acc = 0, i;
+    for (i = 0; i <= sp.length; i++) { var p = at(acc); p.name = i === 0 ? 'A1' : (i === sp.length ? 'A2' : 'P' + i); p.rel = acc; p.sta = num(a.sta0, 0) + acc; sup.push(p); if (i < sp.length) acc += sp[i]; }
     //  단면 (mm → m)
     var S = model.section, mm = function (k, lo, hi) { return clamp(num(S[k], DEF.section[k]), lo, hi) / 1000; };
     var H = mm('H', 300, 6000), Bt = mm('Bt', 200, 4000), Tt = mm('Tt', 50, 1000), Ht = mm('Ht', 0, 1000), Tw = mm('Tw', 80, 2000), Bb = mm('Bb', 150, 4000), Tb = mm('Tb', 50, 1500), Hb = mm('Hb', 0, 1500);
-    Tw = Math.min(Tw, Bt, Bb); if (Tt + Ht + Tb + Hb > H * 0.95) { var k = H * 0.95 / (Tt + Ht + Tb + Hb); Tt *= k; Ht *= k; Tb *= k; Hb *= k; }
+    Tw = Math.min(Tw, Bt, Bb); if (Tt + Ht + Tb + Hb > H * 0.95) { var kk = H * 0.95 / (Tt + Ht + Tb + Hb); Tt *= kk; Ht *= kk; Tb *= kk; Hb *= kk; }
     //  I 단면 외곽 (원점 = 윗면 가운데 · y 아래로 −) — 반시계
     var poly = [[-Bt / 2, 0], [-Bt / 2, -Tt], [-Tw / 2, -Tt - Ht], [-Tw / 2, -(H - Tb - Hb)], [-Bb / 2, -(H - Tb)], [-Bb / 2, -H], [Bb / 2, -H], [Bb / 2, -(H - Tb)], [Tw / 2, -(H - Tb - Hb)], [Tw / 2, -Tt - Ht], [Bt / 2, -Tt], [Bt / 2, 0]];
     var A = 0, Sy = 0; for (i = 0; i < poly.length; i++) { var p1 = poly[i], p2 = poly[(i + 1) % poly.length], cr = p1[0] * p2[1] - p2[0] * p1[1]; A += cr / 2; Sy += (p1[1] + p2[1]) * cr / 6; }
@@ -112,9 +109,9 @@
         });
       });
     });
-    var Lg = 0; girders.forEach(function (g2) { Lg += g2.L; });
+    var LgSum = 0; girders.forEach(function (g2) { LgSum += g2.L; });
     var over = { l: W / 2 + offs[0] - Bt / 2, r: W / 2 - offs[n - 1] - Bt / 2 };   // 바닥판 끝에서 바깥 거더 플랜지 끝까지 (내민 길이)
-    return { spans: sp, L: L, R: R, W: W, e: e, at: at, pt: pt, crossY: crossY, sup: sup, sec: sec, deck: deck, drop: drop, n: n, spc: spc, offs: offs, gap: gap, bo: bo, xmid: xmid, xthk: xthk, girders: girders, bearings: bearings, Lg: Lg, over: over };
+    return { spans: sp, L: L, R: R, W: W, e: e, g: g, at: at, pt: pt, crossY: crossY, sup: sup, sec: sec, deck: deck, drop: drop, n: n, spc: spc, offs: offs, gap: gap, bo: bo, xmid: xmid, xthk: xthk, girders: girders, bearings: bearings, Lg: LgSum, over: over };
   }
   //  바닥판 쪽 횡단 외곽들 (o = 중심에서 오른쪽 +, h = 노면 기준 높이) — crossY 를 접어 넣는다
   function profiles(c) {
@@ -133,79 +130,98 @@
              bl: barrier(-W / 2, d.lw, d.lh, true), br: barrier(W / 2, d.rw, d.rh, false) };
   }
   function areaOf(p) { var A = 0; for (var i = 0; i < p.length; i++) { var a = p[i], b = p[(i + 1) % p.length]; A += a[0] * b[1] - b[0] * a[1]; } return Math.abs(A) / 2; }
-
-  // ── 화면 ──────────────────────────────────────────────────────────────────
-  function html() {
-    var left = '';
-    STEPS.forEach(function (s) {
-      if (s.group) { left += '<div class="bb-group">' + esc(s.group) + '</div>'; return; }
-      left += '<button type="button" class="bb-step" data-step="' + s.id + '"><span class="bb-no">' + s.no + '</span><span class="bb-nm">' + esc(s.name) + '<small>' + esc(s.en) + '</small></span>' +
-              '<span class="bb-st bb-st-' + s.state + '">' + (s.state === 'on' ? '' : s.state === 'link' ? '따로' : '준비 중') + '</span></button>';
-    });
-    return '<div class="bb-root">' +
-      '<div class="bb-bar"><b class="bb-logo">BriBIM</b><span class="bb-sub">콘크리트 교량 BIM — PSC 빔교 상부 (선형 · 단면 · 거더 배치 · 바닥판)</span>' +
-      '<input class="bb-name" id="bbName" value="' + esc(model.name) + '" spellcheck="false" title="교량 이름">' +
-      '<button type="button" class="bb-lite" data-act="reset" title="모든 입력을 처음 값으로">처음 값으로</button></div>' +
-      '<div class="bb-grid"><nav class="bb-left">' + left + '</nav>' +
-      '<section class="bb-mid" id="bbMid"></section>' +
-      '<section class="bb-right"><div class="bb-view-bar"><span id="bbViewCap">3D</span><span class="bb-vbtns">' +
-      ['ISO', 'TOP', 'SIDE', 'FRONT'].map(function (v) { return '<button type="button" data-view="' + v + '">' + v + '</button>'; }).join('') + '</span></div>' +
-      '<div class="bb-layers">' + LAYER_NAMES.map(function (l) { return '<label><input type="checkbox" data-layer="' + l[0] + '"' + (layers[l[0]] ? ' checked' : '') + '> ' + l[1] + '</label>'; }).join('') + '</div>' +
-      '<div class="bb-view" id="bbView"><div class="bb-view-msg" id="bbViewMsg">3D 를 불러오는 중…</div></div>' +
-      '<div class="bb-hint">끌기 = 돌리기 · 오른쪽 끌기(또는 Shift) = 옮기기 · 휠 = 확대 · 입력은 이 브라우저에 저장된다</div></section></div></div>';
+  function qtyRows(c) {
+    var pr = profiles(c);
+    return [['거더', c.sec.A, c.Lg, 'girder'], ['바닥판', areaOf(pr.slab), c.L, 'slab'], ['포장', pr.pave ? areaOf(pr.pave) : 0, c.L, 'pave'], ['방호벽 (왼쪽)', pr.bl ? areaOf(pr.bl) : 0, c.L, 'barrier'], ['방호벽 (오른쪽)', pr.br ? areaOf(pr.br) : 0, c.L, 'barrier']];
   }
+
+  // ── 화면 틀 ───────────────────────────────────────────────────────────────
+  function html() {
+    return '<div class="bb-root">' +
+      '<div class="bb-bar">' +
+      '  <span class="bb-menu"><button type="button" class="accent" data-menu="file">File ▾</button><span class="bb-drop" data-drop="file">' +
+      '    <button type="button" data-act="reset">처음 값으로</button><button type="button" data-act="savejson">파일로 저장 (.json)</button><button type="button" data-act="openjson">파일 열기 (.json)</button></span></span>' +
+      '  <span class="bb-menu"><button type="button" data-menu="view">View ▾</button><span class="bb-drop" data-drop="view">' +
+      ['ISO', 'TOP', 'SIDE', 'FRONT'].map(function (v) { return '<button type="button" data-view="' + v + '">' + v + '</button>'; }).join('') + '<button type="button" data-act="fit">화면에 맞춤</button></span></span>' +
+      '  <i class="sep"></i>' +
+      LAYER_NAMES.map(function (l) { return '<label class="chk"><input type="checkbox" data-layer="' + l[0] + '"' + (layers[l[0]] ? ' checked' : '') + '> ' + l[1] + '</label>'; }).join('') +
+      '  <input class="bb-name" id="bbName" value="' + esc(model.name) + '" spellcheck="false" title="교량 이름">' +
+      '  <button type="button" class="guide ex" data-act="example">Example</button>' +
+      '  <input type="file" id="bbFile" accept=".json,application/json" style="display:none">' +
+      '</div>' +
+      '<div class="bb-body"><aside class="bb-side" id="bbSide"></aside>' +
+      '<div class="bb-view" id="bbView"><div class="bb-view-msg" id="bbViewMsg">3D 를 불러오는 중…</div></div></div>' +
+      '<div class="bb-pv" id="bbPv" style="display:none"><div class="bb-win" role="dialog"><header><b id="bbPvTitle"></b><span id="bbPvSub"></span><button type="button" class="pvbtn" data-act="closeedit" title="닫기 (Esc)">닫기 ✕</button></header>' +
+      '<div class="bb-win-body"><div class="bb-fig" id="bbFig"></div><div class="bb-form" id="bbForm"></div></div></div></div>' +
+      '</div>';
+  }
+
+  // ── 왼쪽 목록 ─────────────────────────────────────────────────────────────
+  function sw(col) { return '<i class="sw" style="background:' + col + '"></i>'; }
+  function sect(key, title, count, hint, rows, edit) {
+    var shut = !!folds[key];
+    return '<table class="' + (shut ? 'shut' : '') + '"><tr class="ghead"><td colspan="3"><span class="fold" data-fold="' + key + '">' + (shut ? '▸' : '▾') + '</span> <b' + (edit ? ' data-edit="' + edit + '"' : '') + '>' + title + '</b>' +
+           (count != null ? ' <span class="cnt">(' + count + ')</span>' : '') + (hint ? ' <span class="hint"' + (edit ? ' data-edit="' + edit + '"' : '') + '>— ' + hint + '</span>' : '') + '</td></tr>' + rows + '</table>';
+  }
+  function row(edit, a, b, c2) { return '<tr' + (edit ? ' class="pick" data-edit="' + edit + '"' : '') + '><td class="bid">' + a + '</td><td class="num">' + (b || '') + '</td><td class="mat">' + (c2 || '') + '</td></tr>'; }
+  function renderSide(c) {
+    var side = el('bbSide'); if (!side) return; c = c || calc();
+    var warn = c.L ? ((c.over.l < 0 || c.over.r < 0) ? '바깥 거더가 바닥판 밖으로 나간다' : '') : '지간 구성을 넣으세요';
+    var h = '<div class="bb-result ' + (warn ? 'warn' : 'ok') + '"><b>' + (warn ? '! 확인' : '✓ Succeed') + '</b> · ' + esc(model.name) + '<br>PSC 빔교 · 지간 ' + c.spans.length + ' · 길이 ' + f2(c.L) + ' m · 거더 ' + c.girders.length + ' · 받침 ' + c.bearings.length + (warn ? '<br>' + warn : '') + '</div>';
+    h += sect('align', '선형', 1, '눌러서 입력', row('align', sw(COL.cl) + '중심선', f2(c.L) + ' m', c.R ? 'R ' + f1(c.R) : '직선') + row('align', '<i class="sw none"></i>종단 · 횡단', f2(c.g * 100) + ' %', '교폭 ' + f2(c.W)), 'align');
+    h += sect('sup', '지점', c.sup.length, '', c.sup.map(function (p) { return row('align', sw(p.name.charAt(0) === 'A' ? COL.abut : COL.pier) + p.name, staTxt(p.sta), 'EL ' + f2(p.y)); }).join(''), 'align');
+    h += sect('section', '거더 단면', 1, '눌러서 입력', row('section', sw(COL.girder) + esc(model.section.preset), 'H ' + Math.round(c.sec.H * 1000), f3(c.sec.A) + ' m²'), 'section');
+    h += sect('girder', '거더 배치', c.girders.length, '눌러서 입력',
+      c.offs.map(function (o, j) { var gs = c.girders.filter(function (g) { return g.j === j; }), Ls = 0; gs.forEach(function (g) { Ls += g.L; }); return row('girder', sw(COL.girder) + 'G' + (j + 1), (o >= 0 ? '+' : '') + f2(o), f2(Ls) + ' m'); }).join('') +
+      row('girder', sw(COL.xbeam) + '가로보', '지간마다 ' + (c.xmid + 2), Math.round(c.xthk * 1000) + ' mm'), 'girder');
+    h += sect('bear', '받침', c.bearings.length, '하부로 넘길 값', c.bearings.slice().sort(function (p, q) { return p.sta - q.sta || p.o - q.o; }).map(function (b) { return row('girder', '<i class="sw none"></i>' + b.sup + (b.side ? ' <small>' + b.side.charAt(0) + '</small>' : '') + ' · ' + b.g, staTxt(b.sta), 'EL ' + f3(b.y)); }).join(''), 'girder');
+    h += sect('deck', '바닥판 · 부대시설', null, '눌러서 입력',
+      row('deck', sw(COL.slab) + '슬래브', Math.round(c.deck.slab * 1000) + ' mm', '헌치 ' + Math.round(c.deck.haunch * 1000)) + row('deck', sw(COL.pave) + '포장', Math.round(c.deck.pave * 1000) + ' mm', '') +
+      row('deck', sw(COL.barrier) + '방호벽 (왼쪽)', c.deck.lw ? Math.round(c.deck.lw * 1000) + '×' + Math.round(c.deck.lh * 1000) : '없음', '') + row('deck', sw(COL.barrier) + '방호벽 (오른쪽)', c.deck.rw ? Math.round(c.deck.rw * 1000) + '×' + Math.round(c.deck.rh * 1000) : '없음', ''), 'deck');
+    var con = 0, q = qtyRows(c);
+    h += sect('qty', '개략 수량', null, '단면적 × 길이', q.map(function (r) { var v = r[1] * r[2]; if (r[0] !== '포장') con += v; return row('', sw(COL[r[3]]) + r[0], f2(v) + ' m³', f3(r[1]) + ' m²'); }).join('') + row('', '<i class="sw none"></i><b>콘크리트 합</b>', '<b>' + f1(con) + ' m³</b>', '포장 빼고'));
+    side.innerHTML = h;
+  }
+
+  // ── 세부 입력 창 ──────────────────────────────────────────────────────────
   function field(grp, key, label, unit, hint) {
     return '<label class="bb-f"><span>' + esc(label) + '</span><input type="text" spellcheck="false" data-g="' + grp + '" data-k="' + key + '" value="' + esc(model[grp][key]) + '">' + '<em>' + esc(unit || '') + '</em>' + (hint ? '<small>' + esc(hint) + '</small>' : '') + '</label>';
   }
-  function head(s, desc) { return '<h2>' + s.no + ' · ' + esc(s.name) + ' <small>' + esc(s.en) + '</small></h2>' + (desc ? '<p class="bb-desc">' + desc + '</p>' : ''); }
   function card(title, body) { return '<div class="bb-card"><h3>' + title + '</h3>' + body + '</div>'; }
-  var MID = {
-    align: function (s) {
+  var EDIT = {
+    align: { title: '선형', sub: 'Alignment — 상부는 선형을 따라 만든다. 여기 값이 지점 · 거더 · 바닥판의 바탕이다', fig: 'alignfig', form: function () {
       var a = model.align;
-      return head(s, '상부는 선형을 따라 만든다. 여기서 넣은 측점 · 지간이 뒤 단계(단면 · 거더 배치 · 바닥판)와 하부 자리의 바탕이 된다.') +
-        card('지간', field('align', 'sta0', '시점 측점', 'm') + field('align', 'spans', '지간 구성', 'm', '예 : 30 + 35 + 30')) +
-        card('평면선형', field('align', 'R', '곡선 반지름 R', 'm', '0 = 직선') +
-          '<label class="bb-f"><span>곡선 방향</span><select data-g="align" data-k="turn"><option value="L"' + (a.turn === 'L' ? ' selected' : '') + '>왼쪽</option><option value="R"' + (a.turn === 'R' ? ' selected' : '') + '>오른쪽</option></select><em></em></label>') +
+      return card('지간', field('align', 'sta0', '시점 측점', 'm') + field('align', 'spans', '지간 구성', 'm', '예 : 30 + 35 + 30')) +
+        card('평면선형', field('align', 'R', '곡선 반지름 R', 'm', '0 = 직선') + '<label class="bb-f"><span>곡선 방향</span><select data-g="align" data-k="turn"><option value="L"' + (a.turn === 'L' ? ' selected' : '') + '>왼쪽</option><option value="R"' + (a.turn === 'R' ? ' selected' : '') + '>오른쪽</option></select><em></em></label>') +
         card('종단선형', field('align', 'el0', '시점 계획고', 'm') + field('align', 'grade', '종단경사', '%', '+ = 오르막')) +
         card('횡단', field('align', 'width', '교폭', 'm') + field('align', 'cross', '편경사', '%', '직선 = 양쪽으로 내림 · 곡선 = 한쪽으로')) +
         card('지점 <small>(계산값)</small>', '<div data-out="sup"></div>') +
         '<p class="bb-note">이번 판 : 직선 또는 원곡선 하나 · 일정한 종단경사. 완화곡선 · 종단곡선 · 선형 파일 읽기는 다음에 넣는다.</p>';
-    },
-    section: function (s) {
+    } },
+    section: { title: '거더 단면', sub: 'Girder section — 이 단면이 지간마다 밀려 거더가 된다', fig: 'secfig', form: function () {
       var S = model.section;
-      return head(s, '거더 한 개의 단면이다. 이 단면이 지간마다 밀려 거더가 된다.') +
-        card('형식', '<label class="bb-f"><span>미리 넣은 치수</span><select data-g="section" data-k="preset">' + Object.keys(PRESETS).concat(['직접 입력']).map(function (k) { return '<option' + (S.preset === k ? ' selected' : '') + '>' + esc(k) + '</option>'; }).join('') + '</select><em></em><small>예시 치수다 — 표준도 값이 아니다</small></label>') +
-        card('단면 그림', '<div data-out="secfig"></div>') +
+      return card('형식', '<label class="bb-f"><span>미리 넣은 치수</span><select data-g="section" data-k="preset">' + Object.keys(PRESETS).concat(['직접 입력']).map(function (k) { return '<option' + (S.preset === k ? ' selected' : '') + '>' + esc(k) + '</option>'; }).join('') + '</select><em></em><small>예시 치수다 — 표준도 값이 아니다</small></label>') +
         card('치수', field('section', 'H', '높이 H', 'mm') + field('section', 'Bt', '상부 플랜지 폭', 'mm') + field('section', 'Tt', '상부 플랜지 두께', 'mm') + field('section', 'Ht', '상부 헌치 높이', 'mm') +
           field('section', 'Tw', '복부 두께', 'mm') + field('section', 'Bb', '하부 플랜지 폭', 'mm') + field('section', 'Tb', '하부 플랜지 두께', 'mm') + field('section', 'Hb', '하부 헌치 높이', 'mm')) +
         card('단면 값 <small>(계산값)</small>', '<div data-out="secval"></div>') +
         '<p class="bb-note">이번 판 : I형 · T형(상부 플랜지를 넓힌 것). 박스 단면과 구간별 단면 변화는 다음에 넣는다.</p>';
-    },
-    girder: function (s) {
-      return head(s, '거더는 지간마다 곧은 단순보로 놓는다(곡선교에서도 거더는 곧고 바닥판만 휜다). 받침 자리는 하부로 넘길 값이다.') +
-        card('횡단면', '<div data-out="xsec"></div>') +
-        card('배치', field('girder', 'n', '거더 수', '개') + field('girder', 'spacing', '거더 간격', 'm') + field('girder', 'offset', '중심에서 옮김', 'm', '+ = 오른쪽으로')) +
+    } },
+    girder: { title: '거더 배치', sub: 'Girder layout — 거더는 지간마다 곧은 단순보 (곡선교도 거더는 곧고 바닥판만 휜다)', fig: 'xsec', form: function () {
+      return card('배치', field('girder', 'n', '거더 수', '개') + field('girder', 'spacing', '거더 간격', 'm') + field('girder', 'offset', '중심에서 옮김', 'm', '+ = 오른쪽으로')) +
         card('거더 끝', field('girder', 'gap', '지점 중심 ~ 거더 끝', 'm') + field('girder', 'bearing', '거더 끝 ~ 받침 중심', 'm')) +
         card('가로보', field('girder', 'xmid', '지간 안 가로보 수', '개', '받침 위 가로보는 늘 놓는다') + field('girder', 'xthk', '가로보 두께', 'mm')) +
-        card('거더 <small>(계산값)</small>', '<div data-out="gsum"></div>') +
-        card('받침표 <small>(하부로 넘길 값)</small>', '<div data-out="bear"></div>');
-    },
-    deck: function (s) {
-      return head(s, '바닥판 · 포장 · 방호벽은 선형을 따라간다. 계획고는 포장 윗면(중심선)이다.') +
-        card('횡단면', '<div data-out="xsec"></div>') +
-        card('바닥판', field('deck', 'slab', '슬래브 두께', 'mm') + field('deck', 'haunch', '거더 위 헌치', 'mm', '슬래브 밑면 ~ 거더 윗면 (거더 끝에서)') + field('deck', 'pave', '포장 두께', 'mm')) +
+        card('거더 <small>(계산값)</small>', '<div data-out="gsum"></div>') + card('받침표 <small>(하부로 넘길 값)</small>', '<div data-out="bear"></div>');
+    } },
+    deck: { title: '바닥판 · 부대시설', sub: 'Deck · barriers — 선형을 따라간다. 계획고는 포장 윗면(중심선)', fig: 'xsec', form: function () {
+      return card('바닥판', field('deck', 'slab', '슬래브 두께', 'mm') + field('deck', 'haunch', '거더 위 헌치', 'mm', '슬래브 밑면 ~ 거더 윗면 (거더 끝에서)') + field('deck', 'pave', '포장 두께', 'mm')) +
         card('왼쪽 방호벽 · 연석', field('deck', 'lw', '밑변 폭', 'mm', '0 = 없음') + field('deck', 'lh', '높이', 'mm', '연석이면 250 쯤')) +
         card('오른쪽 방호벽 · 연석', field('deck', 'rw', '밑변 폭', 'mm', '0 = 없음') + field('deck', 'rh', '높이', 'mm')) +
-        card('개략 수량 <small>(계산값)</small>', '<div data-out="qty"></div>') +
-        '<p class="bb-note">수량은 단면적 × 길이로 낸 개략값이다(가로보 · 거더 끝 블록 · 헌치는 뺐다).</p>';
-    }
+        card('개략 수량 <small>(계산값)</small>', '<div data-out="qty"></div>') + '<p class="bb-note">수량은 단면적 × 길이로 낸 개략값이다(가로보 · 거더 끝 블록 · 헌치는 뺐다).</p>';
+    } }
   };
-  function midSoon(s) { return head(s) + '<div class="bb-soon"><b>준비 중</b><p>이 단계에 들어갈 것 :</p><ul>' + (s.plan || []).map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ul></div>'; }
-  function midLink(s) {
-    return head(s) + '<div class="bb-soon"><b>따로 만든다</b><p>' + esc(s.note) + '</p><button type="button" class="bb-btn" data-go="' + s.page + '">' + (s.id === 'sub' ? 'PIER' : 'REBAR') + ' 화면 열기 →</button></div>' +
-      (s.id === 'sub' ? card('지점', '<div data-out="sup"></div>') + card('받침표 <small>(하부로 넘길 값)</small>', '<div data-out="bear"></div>') : '');
-  }
-  // ── 계산값 표 · 그림 ──────────────────────────────────────────────────────
+  //  그림 (어두운 바탕 — PLATE3D 의 미리보기 창과 같은 느낌)
+  var INK = '#e2c9a0', FILL = 'rgba(226,201,160,0.16)', DIM = '#94a3b8', TXT = '#cbd5e1';
+  function svg(W, H, body) { return '<svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="xMidYMid meet">' + body + '</svg>'; }
   var OUT = {
     sup: function (c) {
       var h = '<table class="bb-t"><tr><th>지점</th><th>측점</th><th>지간 (m)</th><th>계획고 (m)</th><th>x (m)</th><th>z (m)</th></tr>';
@@ -213,27 +229,52 @@
       return h + '</table><div class="bb-sum">교량 길이 <b>' + f2(c.L) + ' m</b> · 지간 ' + c.spans.length + '개 · 교각 ' + Math.max(0, c.spans.length - 1) + '기' + (c.R ? ' · R = ' + f2(c.R) + ' m' : ' · 직선') + '</div>';
     },
     secval: function (c) { var s = c.sec; return '<div class="bb-sum">단면적 <b>' + f3(s.A) + ' m²</b> · 도심 높이(밑면에서) ' + f3(s.yc) + ' m · 단위 무게(24.5 kN/m³) ' + f1(s.A * 24.5) + ' kN/m</div>'; },
-    secfig: function (c) {
-      var s = c.sec, w = Math.max(s.Bt, s.Bb), K = Math.min(250 / w, 230 / s.H), W = 320, Hh = s.H * K + 40, X = function (x) { return W / 2 + x * K; }, Y = function (y) { return 14 - y * K; };
-      var d = s.poly.map(function (p, i) { return (i ? 'L' : 'M') + X(p[0]).toFixed(1) + ' ' + Y(p[1]).toFixed(1); }).join(' ') + ' Z';
-      var dim = function (x1, y1, x2, y2, t, dx, dy) { return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '" stroke="#94a3b8" stroke-width="1"/><text x="' + ((x1 + x2) / 2 + (dx || 0)) + '" y="' + ((y1 + y2) / 2 + (dy || 0)) + '" font-size="10.5" fill="#475569" text-anchor="middle">' + t + '</text>'; };
-      return '<svg viewBox="0 0 ' + W + ' ' + Hh.toFixed(0) + '" style="width:100%;max-height:300px"><path d="' + d + '" fill="#e2e8f0" stroke="#334155" stroke-width="1.4"/>' +
-        dim(X(-s.Bt / 2), 7, X(s.Bt / 2), 7, Math.round(s.Bt * 1000), 0, -1) + dim(X(-s.Bb / 2), Y(-s.H) + 12, X(s.Bb / 2), Y(-s.H) + 12, Math.round(s.Bb * 1000), 0, 12) +
-        dim(X(w / 2) + 16, Y(0), X(w / 2) + 16, Y(-s.H), 'H ' + Math.round(s.H * 1000), 24, 4) + '<text x="' + (X(s.Tw / 2) + 6) + '" y="' + Y(-s.H / 2) + '" font-size="10.5" fill="#475569">t ' + Math.round(s.Tw * 1000) + '</text></svg>';
+    alignfig: function (c) {   // 위 = 평면 (위에서 본 모양) · 아래 = 종단 (측점 − 계획고)
+      var W = 640, H = 460; if (!c.L) return svg(W, H, '<text x="' + W / 2 + '" y="' + H / 2 + '" fill="' + TXT + '" text-anchor="middle" font-size="14">지간 구성을 넣으세요</text>');
+      var n = 60, i, cl = [], lf = [], rt = [], xs = [], zs = [];
+      for (i = 0; i <= n; i++) { var s = c.L * i / n, p = c.at(s), a = c.pt(s, -c.W / 2), b = c.pt(s, c.W / 2); cl.push(p); lf.push(a); rt.push(b); xs.push(a.x, b.x); zs.push(a.z, b.z); }
+      var x0 = Math.min.apply(null, xs), x1 = Math.max.apply(null, xs), z0 = Math.min.apply(null, zs), z1 = Math.max.apply(null, zs), PH = 270, K = Math.min((W - 80) / Math.max(x1 - x0, 1), (PH - 70) / Math.max(z1 - z0, 1));
+      var X = function (x) { return 40 + ((W - 80) - (x1 - x0) * K) / 2 + (x - x0) * K; }, Z = function (z) { return 34 + ((PH - 70) - (z1 - z0) * K) / 2 + (z - z0) * K; };
+      var path = function (pts) { return pts.map(function (q, k) { return (k ? 'L' : 'M') + X(q.x).toFixed(1) + ' ' + Z(q.z).toFixed(1); }).join(' '); };
+      var g = '<text x="14" y="20" fill="' + DIM + '" font-size="11">평면 (위에서 봄 · 아래쪽이 오른쪽)</text><path d="' + path(lf) + ' ' + path(rt.slice().reverse()).replace('M', 'L') + ' Z" fill="' + FILL + '" stroke="' + INK + '" stroke-width="1.2"/><path d="' + path(cl) + '" fill="none" stroke="' + COL.cl + '" stroke-width="1.4" stroke-dasharray="7 4"/>';
+      c.sup.forEach(function (p) { var a = c.pt(p.rel, -c.W / 2), b = c.pt(p.rel, c.W / 2), col = p.name.charAt(0) === 'A' ? COL.abut : COL.pier;
+        g += '<line x1="' + X(a.x) + '" y1="' + Z(a.z) + '" x2="' + X(b.x) + '" y2="' + Z(b.z) + '" stroke="' + col + '" stroke-width="2"/><text x="' + X(a.x) + '" y="' + (Z(a.z) - 7) + '" fill="' + col + '" font-size="12" font-weight="700" text-anchor="middle">' + p.name + '</text>'; });
+      //  종단
+      var y0 = Math.min(c.sup[0].y, c.sup[c.sup.length - 1].y), y1 = Math.max(c.sup[0].y, c.sup[c.sup.length - 1].y), top = PH + 40, hh = H - top - 46, SX = function (s) { return 50 + s / c.L * (W - 100); }, SY = function (y) { return top + hh - (y1 > y0 ? (y - y0) / (y1 - y0) : 0.5) * hh; };
+      g += '<line x1="0" y1="' + (PH + 8) + '" x2="' + W + '" y2="' + (PH + 8) + '" stroke="#3a4250" stroke-width="1"/><text x="14" y="' + (PH + 28) + '" fill="' + DIM + '" font-size="11">종단 (세로를 키워 그림) · 경사 ' + f2(c.g * 100) + ' %</text>';
+      g += '<line x1="' + SX(0) + '" y1="' + SY(c.sup[0].y) + '" x2="' + SX(c.L) + '" y2="' + SY(c.sup[c.sup.length - 1].y) + '" stroke="' + INK + '" stroke-width="1.6"/>';
+      c.sup.forEach(function (p) { var col = p.name.charAt(0) === 'A' ? COL.abut : COL.pier, x = SX(p.rel), y = SY(p.y);
+        g += '<line x1="' + x + '" y1="' + y + '" x2="' + x + '" y2="' + (top + hh + 8) + '" stroke="' + col + '" stroke-width="1" stroke-dasharray="3 3"/><circle cx="' + x + '" cy="' + y + '" r="3.5" fill="' + col + '"/>' +
+             '<text x="' + x + '" y="' + (y - 8) + '" fill="' + TXT + '" font-size="10.5" text-anchor="middle">' + f2(p.y) + '</text><text x="' + x + '" y="' + (top + hh + 22) + '" fill="' + DIM + '" font-size="10.5" text-anchor="middle">' + staTxt(p.sta) + '</text>'; });
+      return svg(W, H, g);
     },
-    xsec: function (c) {   // 지간 중앙의 횡단면 (바닥판 · 포장 · 방호벽 · 거더)
-      var pr = profiles(c), s = c.sec, W = c.W, top = Math.max(c.deck.lh, c.deck.rh) + 0.2, bot = c.drop + s.H + Math.abs(c.crossY(W / 2)) + 0.3, K = Math.min(330 / W, 220 / (top + bot)), VW = 350, VH = (top + bot) * K + 10;
-      var X = function (o) { return VW / 2 + o * K; }, Y = function (h) { return (top - h) * K + 4; }, path = function (p) { return p.map(function (q, i) { return (i ? 'L' : 'M') + X(q[0]).toFixed(1) + ' ' + Y(q[1]).toFixed(1); }).join(' ') + ' Z'; };
-      var g = '<path d="' + path(pr.slab) + '" fill="#cbd5e1" stroke="#334155" stroke-width="1"/>';
-      if (pr.pave) g += '<path d="' + path(pr.pave) + '" fill="#475569" stroke="#1e293b" stroke-width="0.6"/>';
-      [pr.bl, pr.br].forEach(function (b) { if (b) g += '<path d="' + path(b) + '" fill="#e2e8f0" stroke="#334155" stroke-width="1"/>'; });
+    secfig: function (c) {
+      var s = c.sec, w = Math.max(s.Bt, s.Bb), W = 640, H = 460, K = Math.min(380 / w, 360 / s.H), X = function (x) { return W / 2 + x * K; }, Y = function (y) { return (H - s.H * K) / 2 - y * K; };
+      var d = s.poly.map(function (p, i) { return (i ? 'L' : 'M') + X(p[0]).toFixed(1) + ' ' + Y(p[1]).toFixed(1); }).join(' ') + ' Z';
+      var dim = function (x1, y1, x2, y2, t, dx, dy, anc) { return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '" stroke="' + DIM + '" stroke-width="1"/><text x="' + ((x1 + x2) / 2 + (dx || 0)) + '" y="' + ((y1 + y2) / 2 + (dy || 0)) + '" font-size="12" fill="' + TXT + '" text-anchor="' + (anc || 'middle') + '">' + t + '</text>'; };
+      var mmv = function (v) { return Math.round(v * 1000); };
+      return svg(W, H, '<path d="' + d + '" fill="' + FILL + '" stroke="' + INK + '" stroke-width="1.6"/>' +
+        dim(X(-s.Bt / 2), Y(0) - 14, X(s.Bt / 2), Y(0) - 14, mmv(s.Bt), 0, -6) + dim(X(-s.Bb / 2), Y(-s.H) + 16, X(s.Bb / 2), Y(-s.H) + 16, mmv(s.Bb), 0, 16) +
+        dim(X(w / 2) + 26, Y(0), X(w / 2) + 26, Y(-s.H), 'H ' + mmv(s.H), 8, 4, 'start') + dim(X(-w / 2) - 22, Y(0), X(-w / 2) - 22, Y(-s.Tt), mmv(s.Tt), -6, 4, 'end') + dim(X(-w / 2) - 22, Y(-(s.H - s.Tb)), X(-w / 2) - 22, Y(-s.H), mmv(s.Tb), -6, 4, 'end') +
+        '<text x="' + (X(s.Tw / 2) + 8) + '" y="' + Y(-s.H / 2) + '" font-size="12" fill="' + TXT + '">t ' + mmv(s.Tw) + '</text>' +
+        '<circle cx="' + X(0) + '" cy="' + Y(-(s.H - s.yc)) + '" r="3" fill="' + COL.cl + '"/><text x="' + (X(0) - 8) + '" y="' + (Y(-(s.H - s.yc)) + 4) + '" font-size="11" fill="' + COL.cl + '" text-anchor="end">도심</text>');
+    },
+    xsec: function (c) {   // 횡단면 (바닥판 · 포장 · 방호벽 · 거더)
+      var pr = profiles(c), s = c.sec, Wd = c.W, top = Math.max(c.deck.lh, c.deck.rh) + 0.25, bot = c.drop + s.H + Math.abs(c.crossY(Wd / 2)) + 0.45, W = 640, H = 460, K = Math.min((W - 60) / Wd, (H - 70) / (top + bot));
+      var X = function (o) { return W / 2 + o * K; }, y00 = (H - 30 - (top + bot) * K) / 2, Y = function (h) { return y00 + (top - h) * K; }, path = function (p) { return p.map(function (q, i) { return (i ? 'L' : 'M') + X(q[0]).toFixed(1) + ' ' + Y(q[1]).toFixed(1); }).join(' ') + ' Z'; };
+      var g = '<path d="' + path(pr.slab) + '" fill="rgba(185,195,207,0.30)" stroke="' + INK + '" stroke-width="1.2"/>';
+      if (pr.pave) g += '<path d="' + path(pr.pave) + '" fill="rgba(75,85,99,0.9)" stroke="#9ca3af" stroke-width="0.8"/>';
+      [pr.bl, pr.br].forEach(function (b) { if (b) g += '<path d="' + path(b) + '" fill="' + FILL + '" stroke="' + INK + '" stroke-width="1.2"/>'; });
       c.offs.forEach(function (o, j) {
-        var y0 = c.crossY(o) - c.drop; g += '<path d="' + path(s.poly.map(function (p) { return [o + p[0], y0 + p[1]]; })) + '" fill="#f1f5f9" stroke="#334155" stroke-width="1"/>';
-        g += '<text x="' + X(o) + '" y="' + (Y(y0 - s.H) + 11) + '" font-size="9.5" fill="#64748b" text-anchor="middle">G' + (j + 1) + '</text>';
+        var yg = c.crossY(o) - c.drop; g += '<path d="' + path(s.poly.map(function (p) { return [o + p[0], yg + p[1]]; })) + '" fill="' + FILL + '" stroke="' + INK + '" stroke-width="1.2"/>';
+        g += '<text x="' + X(o) + '" y="' + (Y(yg - s.H) + 15) + '" font-size="11" fill="' + TXT + '" text-anchor="middle">G' + (j + 1) + '</text>';
       });
-      g += '<line x1="' + X(0) + '" y1="2" x2="' + X(0) + '" y2="' + VH + '" stroke="#dc2626" stroke-width="0.8" stroke-dasharray="5 4"/>';
-      var warn = (c.over.l < 0 || c.over.r < 0) ? '<div class="bb-warn">바깥 거더가 바닥판 밖으로 나간다 — 거더 수 · 간격 · 교폭을 확인하세요</div>' : '';
-      return '<svg viewBox="0 0 ' + VW + ' ' + VH.toFixed(0) + '" style="width:100%">' + g + '</svg><div class="bb-sum">교폭 ' + f2(W) + ' m · 거더 ' + c.n + '개 @ ' + f2(c.spc) + ' m · 내민 길이 왼쪽 ' + f2(c.over.l) + ' / 오른쪽 ' + f2(c.over.r) + ' m</div>' + warn;
+      for (var j = 0; j + 1 < c.offs.length; j++) { var ya = Y(c.crossY(c.offs[j]) - c.drop - s.H) + 30; g += '<line x1="' + X(c.offs[j]) + '" y1="' + ya + '" x2="' + X(c.offs[j + 1]) + '" y2="' + ya + '" stroke="' + DIM + '" stroke-width="1"/>' + (j === 0 ? '<text x="' + (X(c.offs[0]) + X(c.offs[1])) / 2 + '" y="' + (ya + 14) + '" font-size="11" fill="' + TXT + '" text-anchor="middle">@ ' + f2(c.spc) + '</text>' : ''); }
+      g += '<line x1="' + X(0) + '" y1="6" x2="' + X(0) + '" y2="' + (H - 6) + '" stroke="' + COL.cl + '" stroke-width="1" stroke-dasharray="6 4"/>';
+      g += '<line x1="' + X(-Wd / 2) + '" y1="' + (Y(top) - 4) + '" x2="' + X(Wd / 2) + '" y2="' + (Y(top) - 4) + '" stroke="' + DIM + '" stroke-width="1"/><text x="' + X(0) + '" y="' + (Y(top) - 10) + '" font-size="12" fill="' + TXT + '" text-anchor="middle">교폭 ' + f2(Wd) + ' m</text>';
+      var warn = (c.over.l < 0 || c.over.r < 0) ? '<text x="' + W / 2 + '" y="' + (H - 12) + '" font-size="12" fill="#fbbf24" text-anchor="middle">바깥 거더가 바닥판 밖으로 나간다 — 거더 수 · 간격 · 교폭을 확인하세요</text>' :
+        '<text x="' + W / 2 + '" y="' + (H - 12) + '" font-size="11" fill="' + DIM + '" text-anchor="middle">내민 길이 왼쪽 ' + f2(c.over.l) + ' / 오른쪽 ' + f2(c.over.r) + ' m</text>';
+      return svg(W, H, g + warn);
     },
     gsum: function (c) {
       var h = '<table class="bb-t"><tr><th>지간</th><th>거더 길이 (m)</th><th>개수</th></tr>';
@@ -247,34 +288,43 @@
       return h + '</table></div><div class="bb-sum">받침 <b>' + c.bearings.length + '개</b> · 높이 = 거더 밑면 · 좌우 = 중심선에서 오른쪽 +</div>';
     },
     qty: function (c) {
-      var pr = profiles(c), rows = [['거더', c.sec.A, c.Lg], ['바닥판', areaOf(pr.slab), c.L], ['포장', pr.pave ? areaOf(pr.pave) : 0, c.L], ['방호벽 (왼쪽)', pr.bl ? areaOf(pr.bl) : 0, c.L], ['방호벽 (오른쪽)', pr.br ? areaOf(pr.br) : 0, c.L]];
       var h = '<table class="bb-t"><tr><th>부재</th><th>단면적 (m²)</th><th>길이 (m)</th><th>부피 (m³)</th></tr>', con = 0;
-      rows.forEach(function (r) { var v = r[1] * r[2]; if (r[0] !== '포장') con += v; h += '<tr><td><b>' + r[0] + '</b></td><td>' + f3(r[1]) + '</td><td>' + f2(r[2]) + '</td><td>' + f2(v) + '</td></tr>'; });
+      qtyRows(c).forEach(function (r) { var v = r[1] * r[2]; if (r[0] !== '포장') con += v; h += '<tr><td><b>' + r[0] + '</b></td><td>' + f3(r[1]) + '</td><td>' + f2(r[2]) + '</td><td>' + f2(v) + '</td></tr>'; });
       return h + '</table><div class="bb-sum">콘크리트(포장 빼고) <b>' + f1(con) + ' m³</b></div>';
     }
   };
-  function refresh() {   // 계산값 칸만 다시 채운다 (입력 칸은 건드리지 않는다 — 치던 글자가 안 날아가게)
-    var c = calc(), mid = el('bbMid'); if (!mid) return c;
-    Array.prototype.forEach.call(mid.querySelectorAll('[data-out]'), function (n) { var k = n.getAttribute('data-out'); if (OUT[k]) n.innerHTML = OUT[k](c); });
+  function refresh() {   // 목록과, 열려 있는 창의 그림 · 계산값을 다시 채운다 (입력 칸은 건드리지 않는다 — 치던 글자가 안 날아가게)
+    var c = calc(); renderSide(c);
+    if (editing) { var E = EDIT[editing], fig = el('bbFig'), form = el('bbForm'); if (fig) fig.innerHTML = OUT[E.fig](c); if (form) Array.prototype.forEach.call(form.querySelectorAll('[data-out]'), function (n) { var k = n.getAttribute('data-out'); if (OUT[k]) n.innerHTML = OUT[k](c); }); }
     return c;
   }
-  function show(id) {
-    cur = id;
-    var s = STEPS.filter(function (x) { return x.id === id; })[0], mid = el('bbMid'); if (!s || !mid) return;
-    Array.prototype.forEach.call(root.querySelectorAll('.bb-step'), function (b) { b.classList.toggle('active', b.getAttribute('data-step') === id); });
-    mid.innerHTML = MID[id] ? MID[id](s) : (s.state === 'link' ? midLink(s) : midSoon(s));
-    mid.scrollTop = 0; refresh();
-    var cap = el('bbViewCap'); if (cap) cap.textContent = '3D — 상부';
+  function openEdit(id) {
+    var E = EDIT[id], pv = el('bbPv'); if (!E || !pv) return;
+    editing = id; el('bbPvTitle').textContent = E.title; el('bbPvSub').textContent = E.sub; el('bbForm').innerHTML = E.form(); el('bbForm').scrollTop = 0;
+    pv.style.display = 'flex'; refresh();
+    var first = el('bbForm').querySelector('input[type=text]'); if (first) { try { first.focus(); first.select(); } catch (e) {} }
   }
+  function closeEdit() { editing = null; var pv = el('bbPv'); if (pv) pv.style.display = 'none'; }
+  function closeMenus() { Array.prototype.forEach.call(root.querySelectorAll('.bb-drop.open'), function (d) { d.classList.remove('open'); }); }
   function onInput(ev) {
     var t = ev.target; if (!t || !t.getAttribute) return;
-    var g = t.getAttribute('data-g'), k = t.getAttribute('data-k');
     if (t.hasAttribute('data-layer')) { layers[t.getAttribute('data-layer')] = !!t.checked; draw3d(false); return; }
-    if (!g || !k || !model[g]) return;
+    var g = t.getAttribute('data-g'), k = t.getAttribute('data-k'); if (!g || !k || !model[g]) return;
     model[g][k] = t.value;
-    if (g === 'section' && k === 'preset') { var p = PRESETS[t.value]; if (p) { Object.keys(p).forEach(function (q) { model.section[q] = p[q]; }); show('section'); } }
+    if (g === 'section' && k === 'preset') { var p = PRESETS[t.value]; if (p) { Object.keys(p).forEach(function (q) { model.section[q] = p[q]; }); el('bbForm').innerHTML = EDIT.section.form(); } }
     else if (g === 'section') { model.section.preset = '직접 입력'; var ps = root.querySelector('[data-g="section"][data-k="preset"]'); if (ps) ps.value = '직접 입력'; }
     save(); draw3d(g === 'align' && (k === 'spans' || k === 'R' || k === 'turn' || k === 'width'), refresh());   // 교량 크기가 바뀌면 화면에 다시 맞춘다
+  }
+  function act(name) {
+    if (name === 'reset' || name === 'example') {
+      var src = name === 'reset' ? DEF : EXAMPLE; GROUPS.forEach(function (g) { Object.keys(DEF[g]).forEach(function (k) { model[g][k] = src[g][k] != null ? src[g][k] : DEF[g][k]; }); });
+      model.section.preset = name === 'reset' ? DEF.section.preset : 'I 2400'; model.name = src.name; var nm = el('bbName'); if (nm) nm.value = model.name;
+      save(); if (editing) openEdit(editing); draw3d(true, refresh());
+    } else if (name === 'fit') { draw3d(true); }
+    else if (name === 'closeedit') { closeEdit(); }
+    else if (name === 'savejson') {
+      try { var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(model, null, 2)], { type: 'application/json' })); a.download = 'bribim_' + (model.name || 'bridge').replace(/[^0-9A-Za-z가-힣_-]+/g, '_') + '.json'; document.body.appendChild(a); a.click(); document.body.removeChild(a); } catch (e) {}
+    } else if (name === 'openjson') { var fi = el('bbFile'); if (fi) { fi.value = ''; fi.click(); } }
   }
 
   // ── 3D ────────────────────────────────────────────────────────────────────
@@ -288,14 +338,21 @@
       document.head.appendChild(sc);
     })(0);
   }
+  //  3D 창 높이 = 폭의 9/16 (창이 낮으면 남는 높이까지) · 왼쪽 목록은 그 높이와 같게 (PLATE3D 와 같은 규칙)
+  function fit() {
+    var v = el('bbView'), s = el('bbSide'); if (!v || !s || !v.offsetParent) return;
+    var top = v.getBoundingClientRect().top + (window.pageYOffset || 0), avail = window.innerHeight - top - 22, h = Math.round(clamp(v.clientWidth * 9 / 16, 360, Math.max(360, avail)));
+    v.style.height = h + 'px'; s.style.height = h + 'px';
+    if (three) { three.renderer.setSize(v.clientWidth, h); three.cam.aspect = v.clientWidth / h; three.cam.updateProjectionMatrix(); three.dirty = true; }
+  }
   function init3d() {
     var host = el('bbView'); if (!host || !window.THREE) return;
     var T = window.THREE, w = host.clientWidth || 600, h = host.clientHeight || 420;
-    var renderer = new T.WebGLRenderer({ antialias: true }); renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)); renderer.setSize(w, h); renderer.setClearColor(0xf4f6f9);
+    var renderer = new T.WebGLRenderer({ antialias: true }); renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)); renderer.setSize(w, h); renderer.setClearColor(0x15181c);
     host.appendChild(renderer.domElement);
     var scene = new T.Scene(), cam = new T.PerspectiveCamera(40, w / h, 0.1, 20000);
-    scene.add(new T.AmbientLight(0xffffff, 0.62)); var dl = new T.DirectionalLight(0xffffff, 0.6); dl.position.set(0.5, 1, 0.7); scene.add(dl);
-    var d2 = new T.DirectionalLight(0xffffff, 0.25); d2.position.set(-0.6, 0.3, -0.5); scene.add(d2);
+    scene.add(new T.AmbientLight(0xffffff, 0.55)); var dl = new T.DirectionalLight(0xffffff, 0.65); dl.position.set(0.5, 1, 0.7); scene.add(dl);
+    var d2 = new T.DirectionalLight(0xffffff, 0.28); d2.position.set(-0.6, 0.3, -0.5); scene.add(d2);
     var grp = new T.Group(); scene.add(grp);
     three = { T: T, renderer: renderer, scene: scene, cam: cam, grp: grp, host: host, tgt: new T.Vector3(), az: -0.9, pol: 1.05, dist: 120, dirty: true };
     //  궤도 조작 (끌기 = 돌리기 · 오른쪽/Shift 끌기 = 옮기기 · 휠 = 확대) — 따로 받는 파일 없이
@@ -310,8 +367,7 @@
       three.dirty = true;
     });
     dom.addEventListener('wheel', function (e) { e.preventDefault(); three.dist = clamp(three.dist * (e.deltaY > 0 ? 1.12 : 0.89), 1, 8000); three.dirty = true; }, { passive: false });
-    var ro = function () { var W = host.clientWidth, H = host.clientHeight; if (!W || !H) return; renderer.setSize(W, H); cam.aspect = W / H; cam.updateProjectionMatrix(); three.dirty = true; };
-    window.addEventListener('resize', ro); three.resize = ro;
+    window.addEventListener('resize', fit);
     (function loop() {
       if (!three || !document.body.contains(dom)) return;   // 화면이 치워지면 멈춘다
       if (three.dirty && host.offsetParent) {
@@ -325,7 +381,7 @@
   function label(text, color) {
     var T = three.T, c = document.createElement('canvas'), g = c.getContext('2d'); c.width = 256; c.height = 96;
     g.font = '600 44px Inter, Pretendard, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillStyle = 'rgba(255,255,255,0.92)'; var w = g.measureText(text).width + 36; g.fillRect((256 - w) / 2, 14, w, 68);
+    g.fillStyle = 'rgba(21,24,28,0.88)'; var w = g.measureText(text).width + 36; g.fillRect((256 - w) / 2, 14, w, 68);
     g.strokeStyle = color; g.lineWidth = 4; g.strokeRect((256 - w) / 2, 14, w, 68); g.fillStyle = color; g.fillText(text, 128, 50);
     var sp = new T.Sprite(new T.SpriteMaterial({ map: new T.CanvasTexture(c), depthTest: false, sizeAttenuation: false })); sp.renderOrder = 10; return sp;
   }
@@ -344,25 +400,25 @@
     var geo = new T.BufferGeometry(); geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); geo.setIndex(idx);
     geo = geo.toNonIndexed(); geo.computeVertexNormals(); return geo;   // 면마다 따로 — 모서리가 또렷하게
   }
-  function draw3d(fit, c) {
+  function draw3d(fitView, c) {
     if (!three) return;
     var T = three.T, g = three.grp; c = c || calc();
     while (g.children.length) { var o = g.children.pop(); if (o.geometry) o.geometry.dispose(); if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } }
     if (!c.L) { three.dirty = true; return; }
-    var mat = function (col, op) { return new T.MeshPhongMaterial({ color: col, side: T.DoubleSide, shininess: 8, transparent: op < 1, opacity: op }); };
-    var add = function (geo, col, op, edge) { g.add(new T.Mesh(geo, mat(col, op == null ? 1 : op))); if (edge) g.add(new T.LineSegments(new T.EdgesGeometry(geo, 28), new T.LineBasicMaterial({ color: 0x475569 }))); };
-    var line = function (pts, col) { g.add(new T.Line(new T.BufferGeometry().setFromPoints(pts), new T.LineBasicMaterial({ color: col }))); };
+    var mat = function (col) { return new T.MeshPhongMaterial({ color: new T.Color(col), side: T.DoubleSide, shininess: 6 }); };
+    var add = function (geo, col, edge) { g.add(new T.Mesh(geo, mat(col))); if (edge) g.add(new T.LineSegments(new T.EdgesGeometry(geo, 28), new T.LineBasicMaterial({ color: 0x3f4a59 }))); };
+    var line = function (pts, col) { g.add(new T.Line(new T.BufferGeometry().setFromPoints(pts), new T.LineBasicMaterial({ color: new T.Color(col) }))); };
     var V = function (p) { return new T.Vector3(p.x, p.y, p.z); };
     var n = clamp(Math.ceil(c.L / (c.R ? 1 : 5)), 2, 800), frames = [], cl = [], minY = Infinity, pts = [];
     for (var i = 0; i <= n; i++) { var p = c.at(c.L * i / n); frames.push({ o: [p.x, p.y, p.z], x: [-Math.sin(p.th), 0, Math.cos(p.th)], y: [0, 1, 0] }); cl.push(new T.Vector3(p.x, p.y + 0.03, p.z)); minY = Math.min(minY, p.y); }
     [-c.W / 2, c.W / 2].forEach(function (o) { for (var k = 0; k <= n; k += Math.max(1, Math.floor(n / 40))) pts.push(V(c.pt(c.L * k / n, o))); pts.push(V(c.pt(c.L, o))); });
     var pr = profiles(c);
-    if (layers.slab) add(loft(pr.slab, frames), 0xc3ccd8, 1, !c.R);
-    if (layers.pave && pr.pave) add(loft(pr.pave, frames), 0x4b5563, 1, false);
-    if (layers.barrier) [pr.bl, pr.br].forEach(function (b) { if (b) add(loft(b, frames), 0xe2e8f0, 1, !c.R); });
+    if (layers.slab) add(loft(pr.slab, frames), COL.slab, !c.R);
+    if (layers.pave && pr.pave) add(loft(pr.pave, frames), COL.pave, false);
+    if (layers.barrier) [pr.bl, pr.br].forEach(function (b) { if (b) add(loft(b, frames), COL.barrier, !c.R); });
     if (layers.girder) c.girders.forEach(function (gd) {
       var hx = Math.sqrt(gd.d[0] * gd.d[0] + gd.d[2] * gd.d[2]) || 1, x = [-gd.d[2] / hx, 0, gd.d[0] / hx];
-      add(loft(c.sec.poly, [{ o: [gd.a.x, gd.a.y, gd.a.z], x: x, y: [0, 1, 0] }, { o: [gd.b.x, gd.b.y, gd.b.z], x: x, y: [0, 1, 0] }]), 0xf1f5f9, 1, true);
+      add(loft(c.sec.poly, [{ o: [gd.a.x, gd.a.y, gd.a.z], x: x, y: [0, 1, 0] }, { o: [gd.b.x, gd.b.y, gd.b.z], x: x, y: [0, 1, 0] }]), COL.girder, true);
     });
     if (layers.xbeam) {   // 가로보 : 받침 위 + 지간 안 — 이웃한 두 거더의 복부 사이 (복부 높이만큼)
       var s = c.sec, top = -(s.Tt + s.Ht), bot = -(s.H - s.Tb - s.Hb), rect = [[-c.xthk / 2, bot], [c.xthk / 2, bot], [c.xthk / 2, top], [-c.xthk / 2, top]];
@@ -371,56 +427,64 @@
         var ts = [c.bo / gs[0].L, 1 - c.bo / gs[0].L]; for (var q = 1; q <= c.xmid; q++) ts.push(q / (c.xmid + 1));
         ts.forEach(function (t) {
           var fr = gs.map(function (gd) { var hx = Math.sqrt(gd.d[0] * gd.d[0] + gd.d[2] * gd.d[2]) || 1, tt = clamp(t, 0, 1) * gd.L; return { o: [gd.a.x + gd.d[0] * tt, gd.a.y + gd.d[1] * tt, gd.a.z + gd.d[2] * tt], x: [gd.d[0] / hx, 0, gd.d[2] / hx], y: [0, 1, 0] }; });
-          add(loft(rect, fr), 0xd5dde7, 1, false);
+          add(loft(rect, fr), COL.xbeam, false);
         });
       });
     }
     var ground = minY - c.drop - c.sec.H - Math.max(5, c.L * 0.06);
     if (layers.align) {
-      line(cl, 0xdc2626);
+      line(cl, COL.cl);
       c.sup.forEach(function (p) {
-        var abut = p.name.charAt(0) === 'A', col = abut ? 0x0f766e : 0x1d4ed8, a = c.pt(p.rel, -c.W / 2, 0.03), b = c.pt(p.rel, c.W / 2, 0.03);
+        var abut = p.name.charAt(0) === 'A', col = abut ? COL.abut : COL.pier, a = c.pt(p.rel, -c.W / 2, 0.03), b = c.pt(p.rel, c.W / 2, 0.03);
         line([V(a), V(b)], col); line([new T.Vector3(p.x, p.y - c.drop - c.sec.H, p.z), new T.Vector3(p.x, ground, p.z)], col);
-        var sp = label(p.name, abut ? '#0f766e' : '#1d4ed8'), up = Math.max(c.deck.lh, c.deck.rh) + Math.max(1.2, c.L * 0.015); sp.scale.set(0.128, 0.048, 1); sp.position.set(p.x, p.y + up, p.z); g.add(sp);
+        var sp = label(p.name, col), up = Math.max(c.deck.lh, c.deck.rh) + Math.max(1.2, c.L * 0.015); sp.scale.set(0.128, 0.048, 1); sp.position.set(p.x, p.y + up, p.z); g.add(sp);
       });
     }
     var box = new T.Box3().setFromPoints(pts), ctr = box.getCenter(new T.Vector3()), size = box.getSize(new T.Vector3()), span = Math.max(size.x, size.z, 10);
-    var grid = new T.GridHelper(Math.ceil(span * 1.4 / 10) * 10, Math.ceil(span * 1.4 / 10), 0x94a3b8, 0xdbe2ea); grid.position.set(ctr.x, ground, ctr.z); g.add(grid);
-    if (fit) { three.tgt.set(ctr.x, (ctr.y + ground) / 2, ctr.z); three.dist = span * 1.5 + 12; }
+    var grid = new T.GridHelper(Math.ceil(span * 1.4 / 10) * 10, Math.ceil(span * 1.4 / 10), 0x475569, 0x262b33); grid.position.set(ctr.x, ground, ctr.z); g.add(grid);
+    if (fitView) { three.tgt.set(ctr.x, (ctr.y + ground) / 2, ctr.z); three.dist = span * 1.35 + 12; }
     three.dirty = true;
   }
 
-  // ── 스타일 (이 화면 것만 — 레이아웃 CSS 는 건드리지 않는다) ─────────────────
-  var CSS = '.bb-root{font-family:"Inter","Pretendard",system-ui,sans-serif;color:#0f172a;font-size:13px}' +
-    '.bb-bar{display:flex;align-items:center;gap:12px;padding:10px 14px;border:1px solid #e2e8f0;border-radius:10px;background:#fff;margin-bottom:10px}' +
-    '.bb-logo{font-size:17px;letter-spacing:-.2px}.bb-sub{color:#64748b;font-size:12.5px;flex:1}' +
-    '.bb-name{border:1px solid #cbd5e1;border-radius:6px;padding:5px 9px;font:inherit;width:200px}' +
-    '.bb-lite{border:1px solid #cbd5e1;background:#fff;border-radius:6px;padding:5px 10px;font:inherit;font-size:12px;color:#475569;cursor:pointer}.bb-lite:hover{background:#f1f5f9}' +
-    '.bb-grid{display:grid;grid-template-columns:210px minmax(320px,400px) minmax(0,1fr);gap:10px;align-items:start}' +
-    '.bb-left,.bb-mid,.bb-right{border:1px solid #e2e8f0;border-radius:10px;background:#fff}' +
-    '.bb-left{padding:8px}.bb-group{font-size:11px;font-weight:700;color:#64748b;letter-spacing:.3px;padding:10px 8px 5px}' +
-    '.bb-step{display:flex;align-items:center;gap:9px;width:100%;border:0;background:none;padding:8px;border-radius:8px;cursor:pointer;text-align:left;font:inherit;color:inherit}' +
-    '.bb-step:hover{background:#f1f5f9}.bb-step.active{background:#eff6ff;box-shadow:inset 3px 0 0 #2563eb}' +
-    '.bb-no{flex:0 0 22px;height:22px;border-radius:50%;background:#e2e8f0;color:#334155;font-size:11.5px;font-weight:700;display:flex;align-items:center;justify-content:center}' +
-    '.bb-step.active .bb-no{background:#2563eb;color:#fff}.bb-nm{flex:1;font-weight:600;line-height:1.25}.bb-nm small{display:block;font-weight:400;color:#94a3b8;font-size:11px}' +
-    '.bb-st{font-size:10.5px;color:#94a3b8;white-space:nowrap}.bb-st-link{color:#0f766e}' +
-    '.bb-mid{padding:14px 16px;max-height:calc(100vh - 170px);min-height:480px;overflow:auto}.bb-mid h2{font-size:16px;margin:0 0 4px}.bb-mid h2 small{font-weight:400;color:#94a3b8;font-size:12px}' +
-    '.bb-desc{color:#64748b;font-size:12.5px;margin:0 0 12px;line-height:1.5}.bb-card{border:1px solid #e2e8f0;border-radius:8px;padding:10px 12px;margin-bottom:10px}' +
-    '.bb-card h3{font-size:12.5px;margin:0 0 8px;color:#334155}.bb-card h3 small{font-weight:400;color:#94a3b8}' +
+  // ── 스타일 (이 화면 것만 — 레이아웃 CSS 는 건드리지 않는다. 값은 PLATE3D 의 것을 따랐다) ──
+  var CSS = '.bb-root{--dim:#2563eb;--line:#cbd5e1;--hair:#e2e8f0;font-family:"Inter","Pretendard",system-ui,sans-serif;color:#182430;font-size:13px;position:relative}' +
+    '.bb-root *{box-sizing:border-box}' +
+    '.bb-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:#fff;border:1px solid var(--hair);border-radius:10px;padding:8px 12px}' +
+    '.bb-bar .sep{width:1px;height:20px;background:var(--hair);margin:0 2px;flex:0 0 auto}' +
+    '.bb-bar button{font:inherit;font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#334155;background:#fff;border:1px solid var(--line);border-radius:6px;padding:5px 12px;cursor:pointer;flex:0 0 auto;transition:background .12s,box-shadow .12s}' +
+    '.bb-bar button:hover{background:#f1f5f9;box-shadow:0 2px 6px rgba(15,23,42,.12)}.bb-bar button.accent{background:var(--dim);border-color:var(--dim);color:#fff;min-width:74px}.bb-bar button.accent:hover{background:#1d4ed8}' +
+    '.bb-bar button.guide{text-transform:none;letter-spacing:0;font-size:12px;font-weight:600}.bb-bar button.guide.ex{color:#047857;border-color:#a7f3d0;background:#ecfdf5}.bb-bar button.guide.ex:hover{background:#d1fae5}' +
+    '.bb-bar .chk{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:#475569;cursor:pointer;padding:5px 9px;border:1px solid var(--line);border-radius:6px;background:#fff;flex:0 0 auto}.bb-bar .chk:hover{background:#f1f5f9}' +
+    '.bb-bar input[type=checkbox]{accent-color:var(--dim);cursor:pointer;margin:0}' +
+    '.bb-name{margin-left:auto;border:1px solid var(--line);border-radius:6px;padding:5px 9px;font:inherit;font-size:12px;width:190px}' +
+    '.bb-menu{position:relative;flex:0 0 auto}.bb-drop{display:none;position:absolute;left:0;top:calc(100% + 4px);z-index:30;background:#fff;border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px rgba(15,23,42,.16);padding:5px;min-width:170px;flex-direction:column;gap:2px}' +
+    '.bb-drop.open{display:flex}.bb-drop button{border:0;text-align:left;text-transform:none;letter-spacing:0;font-size:12.5px;font-weight:500;padding:7px 10px;width:100%}.bb-drop button:hover{box-shadow:none;background:#eff6ff}' +
+    '.bb-body{display:flex;gap:12px;padding-top:10px;align-items:flex-start}' +
+    '.bb-side{width:320px;min-width:320px;height:480px;overflow-y:auto;background:#fff;border:1px solid var(--line);border-radius:10px;padding:11px 12px}.bb-side::-webkit-scrollbar{width:6px}.bb-side::-webkit-scrollbar-thumb{background:#cbd5e1;border-radius:4px}' +
+    '.bb-result{border:1px solid;border-radius:8px;padding:8px 10px;font-size:11.5px;line-height:1.55;margin-bottom:10px}.bb-result.ok{border-color:#a7f3d0;background:#ecfdf5;color:#047857}.bb-result.warn{border-color:#fde68a;background:#fffbeb;color:#b45309}' +
+    '.bb-side table{width:100%;border-collapse:collapse;margin-bottom:10px}.bb-side td{padding:5px 4px;border-bottom:1px solid #f1f5f9;font-size:12px;vertical-align:middle}' +
+    '.bb-side tr.ghead td{color:#0f172a;font-size:12px;font-weight:600;border-bottom:1px solid var(--hair);padding:6px 2px}.bb-side tr.ghead b{letter-spacing:.02em}.bb-side tr.ghead b[data-edit],.bb-side .hint[data-edit]{cursor:pointer}' +
+    '.bb-side .cnt{color:var(--dim);font-weight:500}.bb-side .hint{color:var(--dim);font-weight:400;font-size:11px}.bb-side .fold{display:inline-block;width:14px;color:#64748b;cursor:pointer;-webkit-user-select:none;user-select:none}' +
+    '.bb-side table.shut tr:not(.ghead){display:none}.bb-side tr.pick{cursor:pointer}.bb-side tr.pick:hover td{background:#eff6ff}' +
+    '.bb-side td.bid{color:#0f172a;font-weight:600;white-space:nowrap}.bb-side td.bid small{color:#94a3b8;font-weight:400}.bb-side td.num{text-align:right;white-space:nowrap;color:#334155;font-variant-numeric:tabular-nums}.bb-side td.mat{text-align:right;color:#94a3b8;font-size:11px;white-space:nowrap}' +
+    '.bb-side .sw{display:inline-block;width:15px;height:15px;border:1px solid var(--line);border-radius:3px;vertical-align:-3px;margin-right:7px}.bb-side .sw.none{border-color:transparent}' +
+    '.bb-view{flex:1 1 auto;min-width:0;height:480px;position:relative;background:#15181c;border-radius:10px;overflow:hidden;outline:1px solid var(--line)}.bb-view canvas{display:block;touch-action:none;cursor:grab}' +
+    '.bb-view-msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#94a3b8;padding:20px;text-align:center}' +
+    '.bb-pv{position:fixed;inset:0;z-index:3000;background:rgba(15,23,42,.28);align-items:center;justify-content:center;padding:24px}' +
+    '.bb-win{background:#fff;border-radius:12px;box-shadow:0 24px 60px rgba(15,23,42,.35);width:min(1120px,96vw);max-height:min(760px,92vh);display:flex;flex-direction:column;overflow:hidden}' +
+    '.bb-win header{display:flex;align-items:center;gap:12px;padding:11px 16px;border-bottom:1px solid var(--hair);flex:0 0 auto}.bb-win header b{font-size:15px;color:#0f172a}.bb-win header span{flex:1;color:#64748b;font-size:12px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
+    '.pvbtn{font:inherit;font-size:10.5px;font-weight:700;letter-spacing:.05em;color:#334155;background:#fff;border:1px solid var(--line);border-radius:6px;padding:5px 11px;cursor:pointer}.pvbtn:hover{background:#f1f5f9}' +
+    '.bb-win-body{display:flex;gap:14px;padding:14px 16px 16px;min-height:0;flex:1 1 auto}' +
+    '.bb-fig{flex:1.25 1 0;min-width:0;background-color:#15181c;background-image:linear-gradient(#262b33 1px,transparent 1px),linear-gradient(90deg,#262b33 1px,transparent 1px);background-size:40px 40px;border:1px solid var(--line);border-radius:8px;overflow:hidden;display:flex;align-items:center;justify-content:center}.bb-fig svg{width:100%;height:100%;max-height:560px;display:block}' +
+    '.bb-form{flex:1 1 0;min-width:300px;max-width:430px;overflow-y:auto;padding-right:4px}' +
+    '.bb-card{border:1px solid var(--hair);border-radius:8px;padding:10px 12px;margin-bottom:10px}.bb-card h3{font-size:12.5px;margin:0 0 8px;color:#334155}.bb-card h3 small{font-weight:400;color:#94a3b8}' +
     '.bb-f{display:grid;grid-template-columns:128px minmax(0,1fr) 26px;align-items:center;gap:4px 8px;margin-bottom:6px}.bb-f span{color:#334155}.bb-f em{font-style:normal;color:#94a3b8;font-size:12px}' +
-    '.bb-f input,.bb-f select{border:1px solid #cbd5e1;border-radius:6px;padding:5px 8px;font:inherit;width:100%;box-sizing:border-box;background:#fff}.bb-f input:focus,.bb-f select:focus{outline:2px solid #bfdbfe;border-color:#2563eb}' +
+    '.bb-f input,.bb-f select{border:1px solid var(--line);border-radius:6px;padding:5px 8px;font:inherit;width:100%;background:#fff}.bb-f input:focus,.bb-f select:focus{outline:2px solid #bfdbfe;border-color:var(--dim)}' +
     '.bb-f small{grid-column:2 / 4;color:#94a3b8;font-size:11px;margin-top:-3px}' +
     '.bb-t{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}.bb-t th{background:#f1f5f9;padding:5px 6px;text-align:right;font-weight:600;color:#475569;white-space:nowrap;position:sticky;top:0}.bb-t td{padding:4px 6px;text-align:right;border-bottom:1px solid #f1f5f9;white-space:nowrap}' +
-    '.bb-t th:first-child,.bb-t td:first-child{text-align:left}.bb-t td small{color:#94a3b8}.bb-sum{margin-top:8px;color:#475569;font-size:12px;line-height:1.5}.bb-scroll{max-height:260px;overflow:auto;border:1px solid #f1f5f9;border-radius:6px}' +
-    '.bb-warn{margin-top:6px;color:#b45309;background:#fffbeb;border:1px solid #fde68a;border-radius:6px;padding:5px 8px;font-size:12px}' +
-    '.bb-note{color:#94a3b8;font-size:11.5px;line-height:1.5;margin:4px 0 0}.bb-soon{border:1px dashed #cbd5e1;border-radius:8px;padding:14px;color:#475569;line-height:1.6;margin:10px 0}.bb-soon b{color:#0f172a}.bb-soon ul{margin:6px 0 0;padding-left:18px}' +
-    '.bb-btn{margin-top:8px;border:1px solid #2563eb;background:#2563eb;color:#fff;border-radius:6px;padding:6px 12px;font:inherit;font-weight:600;cursor:pointer}' +
-    '.bb-right{padding:0;overflow:hidden}.bb-view-bar{display:flex;align-items:center;justify-content:space-between;padding:8px 12px;border-bottom:1px solid #e2e8f0;font-weight:600;font-size:12.5px;color:#334155}' +
-    '.bb-vbtns button{border:1px solid #cbd5e1;background:#fff;border-radius:5px;padding:3px 8px;font:inherit;font-size:11px;font-weight:600;color:#475569;cursor:pointer;margin-left:4px}.bb-vbtns button:hover{background:#f1f5f9}' +
-    '.bb-layers{display:flex;flex-wrap:wrap;gap:4px 14px;padding:6px 12px;border-bottom:1px solid #e2e8f0;font-size:12px;color:#475569}.bb-layers label{cursor:pointer;white-space:nowrap}' +
-    '.bb-view{position:relative;height:calc(100vh - 285px);min-height:420px;background:#f4f6f9}.bb-view canvas{display:block;touch-action:none;cursor:grab}' +
-    '.bb-view-msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#94a3b8}.bb-hint{padding:6px 12px;border-top:1px solid #e2e8f0;color:#94a3b8;font-size:11px}' +
-    '@media (max-width:1000px){.bb-grid{grid-template-columns:1fr}.bb-mid{max-height:none;min-height:0}.bb-view{height:420px}}';
+    '.bb-t th:first-child,.bb-t td:first-child{text-align:left}.bb-t td small{color:#94a3b8}.bb-sum{margin-top:8px;color:#475569;font-size:12px;line-height:1.5}.bb-scroll{max-height:230px;overflow:auto;border:1px solid #f1f5f9;border-radius:6px}' +
+    '.bb-note{color:#94a3b8;font-size:11.5px;line-height:1.5;margin:4px 0 0}' +
+    '@media (max-width:900px){.bb-body{flex-direction:column}.bb-side{width:100%;min-width:0}.bb-view{width:100%;flex:0 0 auto}.bb-win-body{flex-direction:column;overflow-y:auto}.bb-fig{flex:0 0 auto;min-height:260px}.bb-form{max-width:none;overflow:visible}}';
 
   window.BRIBIM = {
     model: model,
@@ -428,25 +492,34 @@
     mount: function (rootId) {
       root = el(rootId); if (!root) return;
       var st = el('bbStyle'); if (!st) { st = document.createElement('style'); st.id = 'bbStyle'; document.head.appendChild(st); } st.textContent = CSS;
-      load(); three = null; root.innerHTML = html();
+      load(); three = null; editing = null; root.innerHTML = html();
       root.addEventListener('click', function (ev) {
-        var b = ev.target.closest ? ev.target.closest('[data-step],[data-view],[data-go],[data-act]') : null; if (!b) return;
-        if (b.hasAttribute('data-step')) show(b.getAttribute('data-step'));
+        var t = ev.target, b = t.closest ? t.closest('[data-menu],[data-view],[data-act],[data-fold],[data-edit]') : null;
+        if (!b || !b.hasAttribute('data-menu')) closeMenus();
+        if (t.id === 'bbPv') { closeEdit(); return; }   // 창 바깥을 누르면 닫는다
+        if (!b) return;
+        if (b.hasAttribute('data-menu')) { var d = root.querySelector('[data-drop="' + b.getAttribute('data-menu') + '"]'), was = d && d.classList.contains('open'); closeMenus(); if (d && !was) d.classList.add('open'); }
         else if (b.hasAttribute('data-view')) view(b.getAttribute('data-view'));
-        else if (b.hasAttribute('data-go') && typeof window.showPage === 'function') window.showPage(b.getAttribute('data-go'));
-        else if (b.getAttribute('data-act') === 'reset') { ['align', 'section', 'girder', 'deck'].forEach(function (g) { Object.keys(DEF[g]).forEach(function (k) { model[g][k] = DEF[g][k]; }); }); save(); show(cur); draw3d(true); }
+        else if (b.hasAttribute('data-act')) act(b.getAttribute('data-act'));
+        else if (b.hasAttribute('data-fold')) { var k = b.getAttribute('data-fold'); folds[k] = !folds[k]; renderSide(); }
+        else if (b.hasAttribute('data-edit')) openEdit(b.getAttribute('data-edit'));
       });
-      root.addEventListener('input', function (ev) { if (ev.target && ev.target.id === 'bbName') { model.name = ev.target.value; save(); } else if (ev.target && ev.target.tagName === 'INPUT' && ev.target.type === 'text') onInput(ev); });
-      root.addEventListener('change', function (ev) { if (ev.target && (ev.target.tagName === 'SELECT' || ev.target.type === 'checkbox')) onInput(ev); });
-      show(cur);
+      root.addEventListener('input', function (ev) { if (ev.target && ev.target.id === 'bbName') { model.name = ev.target.value; save(); renderSide(); } else if (ev.target && ev.target.tagName === 'INPUT' && ev.target.type === 'text') onInput(ev); });
+      root.addEventListener('change', function (ev) {
+        var t = ev.target; if (!t) return;
+        if (t.id === 'bbFile') { var f = t.files && t.files[0]; if (!f) return; var rd = new FileReader(); rd.onload = function () { try { if (take(JSON.parse(String(rd.result)))) { var nm = el('bbName'); if (nm) nm.value = model.name; save(); if (editing) openEdit(editing); draw3d(true, refresh()); } } catch (e) { /* 읽을 수 없는 파일은 그대로 둔다 */ } }; rd.readAsText(f); return; }
+        if (t.tagName === 'SELECT' || t.type === 'checkbox') onInput(ev);
+      });
+      root.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && editing) closeEdit(); });
+      renderSide(); fit();
       loadThree(function (ok) {
         var msg = el('bbViewMsg');
-        if (!ok) { if (msg) msg.textContent = '3D 를 불러오지 못했습니다 (three.js 를 받을 수 없음). 입력과 표 · 횡단면 그림은 그대로 쓸 수 있습니다.'; return; }
+        if (!ok) { if (msg) msg.textContent = '3D 를 불러오지 못했습니다 (three.js 를 받을 수 없음). 목록과 입력 창 · 그림은 그대로 쓸 수 있습니다.'; return; }
         if (msg) msg.parentNode.removeChild(msg);
-        init3d(); draw3d(true);
+        init3d(); fit(); draw3d(true);
       });
     },
     //  다른 화면에 갔다 돌아왔을 때 — 크기를 다시 재고 한 번 그린다
-    wake: function () { if (three && three.resize) three.resize(); }
+    wake: function () { fit(); }
   };
 })();

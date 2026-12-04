@@ -158,24 +158,26 @@
 
   // ── 왼쪽 목록 ─────────────────────────────────────────────────────────────
   function sw(col) { return '<i class="sw" style="background:' + col + '"></i>'; }
-  function sect(key, title, count, hint, rows, edit) {
+  // PLATE3D 목록과 같은 머리줄 : 동그라미 안 화살표 · 이름 · (개수) · — 도움말. 줄 전체가 접기 단추다
+  var ICON_FOLD = '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="6.9" stroke="currentColor" stroke-width="1.25"/><path d="M5.1 6.7 8 9.6l2.9-2.9" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  function sect(key, title, count, hint, rows) {
     var shut = !!folds[key];
-    return '<table class="' + (shut ? 'shut' : '') + '"><tr class="ghead"><td colspan="3"><span class="fold" data-fold="' + key + '">' + (shut ? '▸' : '▾') + '</span> <b' + (edit ? ' data-edit="' + edit + '"' : '') + '>' + title + '</b>' +
-           (count != null ? ' <span class="cnt">(' + count + ')</span>' : '') + (hint ? ' <span class="hint"' + (edit ? ' data-edit="' + edit + '"' : '') + '>— ' + hint + '</span>' : '') + '</td></tr>' + rows + '</table>';
+    return '<table class="' + (shut ? 'shut' : '') + '"><tr class="ghead"><td colspan="3" class="sechd" data-fold="' + key + '" title="목록 접기 · 펴기"><span class="fold' + (shut ? ' shut' : '') + '">' + ICON_FOLD + '</span>' +
+           '<span class="sname">' + title + '</span>' + (count != null ? '<span class="scount">(' + count + ')</span>' : '') + (hint ? '<span class="shint">— ' + hint + '</span>' : '') + '</td></tr>' + rows + '</table>';
   }
   function row(edit, a, b, c2) { return '<tr' + (edit ? ' class="pick" data-edit="' + edit + '"' : '') + '><td class="bid">' + a + '</td><td class="num">' + (b || '') + '</td><td class="mat">' + (c2 || '') + '</td></tr>'; }
   function renderSide(c) {
     var side = el('bbSide'); if (!side) return; c = c || calc();
     var warn = c.L ? ((c.over.l < 0 || c.over.r < 0) ? '바깥 거더가 바닥판 밖으로 나간다' : '') : '지간 구성을 넣으세요';
     var h = '<div class="bb-result ' + (warn ? 'warn' : 'ok') + '"><b>' + (warn ? '! 확인' : '✓ Succeed') + '</b> · ' + esc(model.name) + '<br>PSC 빔교 · 지간 ' + c.spans.length + ' · 길이 ' + f2(c.L) + ' m · 거더 ' + c.girders.length + ' · 받침 ' + c.bearings.length + (warn ? '<br>' + warn : '') + '</div>';
-    h += sect('align', '선형', 1, '눌러서 입력', row('align', sw(COL.cl) + '중심선', f2(c.L) + ' m', c.R ? 'R ' + f1(c.R) : '직선') + row('align', '<i class="sw none"></i>종단 · 횡단', f2(c.g * 100) + ' %', '교폭 ' + f2(c.W)), 'align');
+    h += sect('align', '선형', 1, '줄을 눌러 입력', row('align', sw(COL.cl) + '중심선', f2(c.L) + ' m', c.R ? 'R ' + f1(c.R) : '직선') + row('align', '<i class="sw none"></i>종단 · 횡단', f2(c.g * 100) + ' %', '교폭 ' + f2(c.W)), 'align');
     h += sect('sup', '지점', c.sup.length, '', c.sup.map(function (p) { return row('align', sw(p.name.charAt(0) === 'A' ? COL.abut : COL.pier) + p.name, staTxt(p.sta), 'EL ' + f2(p.y)); }).join(''), 'align');
-    h += sect('section', '거더 단면', 1, '눌러서 입력', row('section', sw(COL.girder) + esc(model.section.preset), 'H ' + Math.round(c.sec.H * 1000), f3(c.sec.A) + ' m²'), 'section');
-    h += sect('girder', '거더 배치', c.girders.length, '눌러서 입력',
+    h += sect('section', '거더 단면', 1, '줄을 눌러 입력', row('section', sw(COL.girder) + esc(model.section.preset), 'H ' + Math.round(c.sec.H * 1000), f3(c.sec.A) + ' m²'), 'section');
+    h += sect('girder', '거더 배치', c.girders.length, '줄을 눌러 입력',
       c.offs.map(function (o, j) { var gs = c.girders.filter(function (g) { return g.j === j; }), Ls = 0; gs.forEach(function (g) { Ls += g.L; }); return row('girder', sw(COL.girder) + 'G' + (j + 1), (o >= 0 ? '+' : '') + f2(o), f2(Ls) + ' m'); }).join('') +
       row('girder', sw(COL.xbeam) + '가로보', '지간마다 ' + (c.xmid + 2), Math.round(c.xthk * 1000) + ' mm'), 'girder');
     h += sect('bear', '받침', c.bearings.length, '하부로 넘길 값', c.bearings.slice().sort(function (p, q) { return p.sta - q.sta || p.o - q.o; }).map(function (b) { return row('girder', '<i class="sw none"></i>' + b.sup + (b.side ? ' <small>' + b.side.charAt(0) + '</small>' : '') + ' · ' + b.g, staTxt(b.sta), 'EL ' + f3(b.y)); }).join(''), 'girder');
-    h += sect('deck', '바닥판 · 부대시설', null, '눌러서 입력',
+    h += sect('deck', '바닥판 · 부대시설', null, '줄을 눌러 입력',
       row('deck', sw(COL.slab) + '슬래브', Math.round(c.deck.slab * 1000) + ' mm', '헌치 ' + Math.round(c.deck.haunch * 1000)) + row('deck', sw(COL.pave) + '포장', Math.round(c.deck.pave * 1000) + ' mm', '') +
       row('deck', sw(COL.barrier) + '방호벽 (왼쪽)', c.deck.lw ? Math.round(c.deck.lw * 1000) + '×' + Math.round(c.deck.lh * 1000) : '없음', '') + row('deck', sw(COL.barrier) + '방호벽 (오른쪽)', c.deck.rw ? Math.round(c.deck.rw * 1000) + '×' + Math.round(c.deck.rh * 1000) : '없음', ''), 'deck');
     var con = 0, q = qtyRows(c);
@@ -464,8 +466,8 @@
     '.bb-side{width:320px;min-width:320px;height:480px;overflow-y:auto;background:#fff;border:1px solid var(--line);border-radius:10px;padding:11px 12px}.bb-side::-webkit-scrollbar{width:6px}.bb-side::-webkit-scrollbar-thumb{background:#cbd5e1;border-radius:4px}' +
     '.bb-result{border:1px solid;border-radius:8px;padding:8px 10px;font-size:11.5px;line-height:1.55;margin-bottom:10px}.bb-result.ok{border-color:#a7f3d0;background:#ecfdf5;color:#047857}.bb-result.warn{border-color:#fde68a;background:#fffbeb;color:#b45309}' +
     '.bb-side table{width:100%;border-collapse:collapse;margin-bottom:10px}.bb-side td{padding:5px 4px;border-bottom:1px solid #f1f5f9;font-size:12px;vertical-align:middle}' +
-    '.bb-side tr.ghead td{color:#0f172a;font-size:12px;font-weight:600;border-bottom:1px solid var(--hair);padding:6px 2px}.bb-side tr.ghead b{letter-spacing:.02em}.bb-side tr.ghead b[data-edit],.bb-side .hint[data-edit]{cursor:pointer}' +
-    '.bb-side .cnt{color:var(--dim);font-weight:500}.bb-side .hint{color:var(--dim);font-weight:400;font-size:11px}.bb-side .fold{display:inline-block;width:14px;color:#64748b;cursor:pointer;-webkit-user-select:none;user-select:none}' +
+    '.bb-side tr.ghead td{color:#0f172a;font-size:12px;font-weight:600;border-bottom:1px solid var(--hair);padding:14px 0 6px}.bb-side table:first-of-type tr.ghead td{padding-top:4px}.bb-side tr.ghead td.sechd{cursor:pointer;-webkit-user-select:none;user-select:none}.bb-side tr.ghead td.sechd:hover .sname{color:#1d4ed8}.bb-side tr.ghead td.sechd:hover .fold{opacity:.72}' +
+    '.bb-side .sname{color:#0f172a;text-transform:uppercase;letter-spacing:.02em}.bb-side .scount{color:var(--dim);font-weight:500;margin-left:5px}.bb-side .shint{color:var(--dim);font-weight:400;font-size:11px;margin-left:7px}.bb-side .fold{display:inline-block;margin-right:7px;vertical-align:-4px;color:#0f172a;transition:transform .12s}.bb-side .fold svg{display:block}.bb-side .fold.shut{transform:rotate(-90deg)}' +
     '.bb-side table.shut tr:not(.ghead){display:none}.bb-side tr.pick{cursor:pointer}.bb-side tr.pick:hover td{background:#eff6ff}' +
     '.bb-side td.bid{color:#0f172a;font-weight:600;white-space:nowrap}.bb-side td.bid small{color:#94a3b8;font-weight:400}.bb-side td.num{text-align:right;white-space:nowrap;color:#334155;font-variant-numeric:tabular-nums}.bb-side td.mat{text-align:right;color:#94a3b8;font-size:11px;white-space:nowrap}' +
     '.bb-side .sw{display:inline-block;width:15px;height:15px;border:1px solid var(--line);border-radius:3px;vertical-align:-3px;margin-right:7px}.bb-side .sw.none{border-color:transparent}' +

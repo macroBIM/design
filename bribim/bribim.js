@@ -21,11 +21,9 @@
     { id: 'section', no: 2, name: '단면', en: 'Girder section', state: 'on' },
     { id: 'girder', no: 3, name: '거더 배치', en: 'Girder layout', state: 'on' },
     { id: 'deck', no: 4, name: '바닥판 · 부대시설', en: 'Deck · barriers', state: 'on' },
-    { group: '하부 (Substructure)' },
-    { id: 'sub', no: 5, name: '교대 · 교각', en: 'Abutment · pier', state: 'link', page: 'draw-pier', note: '하부는 선형 없이도 모양이 정해진다 — PIER 화면에서 따로 만든다. 합칠 때 이 화면이 아래 받침표(어느 측점 · 좌우 어디 · 몇 m 높이)만 넘겨준다.' },
+    //  하부(교대 · 교각) · 철근은 메뉴에서 뺐다 — 우선 상부까지만 (사용자 2026-12-04). 하부는 PIER, 철근은 REBAR 화면에서 따로. 받침표(3단계)가 하부로 넘길 값이다.
     { group: '공통' },
-    { id: 'rebar', no: 6, name: '철근', en: 'Rebar', state: 'link', page: 'draw-pscboxu', note: '철근 자동 배치는 지금 REBAR 화면에 있다. 거더 단면을 그쪽으로 넘기는 연결은 다음에 한다.' },
-    { id: 'out', no: 7, name: '수량 · 내보내기', en: 'Quantities · export', state: 'soon', plan: ['콘크리트 · 철근 수량표 (개략 수량은 4단계에 있다)', '도면 (DXF)', 'IFC'] }
+    { id: 'out', no: 5, name: '수량 · 내보내기', en: 'Quantities · export', state: 'soon', plan: ['콘크리트 · 철근 수량표 (개략 수량은 4단계에 있다)', '도면 (DXF)', 'IFC'] }
   ];
 
   // ── 모델 (단계 사이에 이어지는 값) ────────────────────────────────────────

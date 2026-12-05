@@ -440,7 +440,8 @@
       c.sup.forEach(function (p) {
         var abut = p.name.charAt(0) === 'A', col = abut ? COL.abut : COL.pier, a = c.pt(p.rel, -c.W / 2, 0.03), b = c.pt(p.rel, c.W / 2, 0.03);
         line([V(a), V(b)], col); line([new T.Vector3(p.x, p.y - c.drop - c.sec.H, p.z), new T.Vector3(p.x, ground, p.z)], col);
-        var sp = label(p.name, col), up = Math.max(c.deck.lh, c.deck.rh) + Math.max(1.2, c.L * 0.015); sp.scale.set(0.128, 0.048, 1); sp.position.set(p.x, p.y + up, p.z); g.add(sp);
+        // 지점 이름은 구조물 위가 아니라 맨 아래 — 지점 선(교각 · 교대 자리) 아래 끝에 단다
+        var sp = label(p.name, col); sp.scale.set(0.128, 0.048, 1); sp.position.set(p.x, ground - Math.max(1.0, c.L * 0.012), p.z); g.add(sp);
       });
     }
     var box = new T.Box3().setFromPoints(pts), ctr = box.getCenter(new T.Vector3()), size = box.getSize(new T.Vector3()), span = Math.max(size.x, size.z, 10);

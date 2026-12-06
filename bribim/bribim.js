@@ -386,7 +386,7 @@
     g.font = '600 44px Inter, Pretendard, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillStyle = 'rgba(21,24,28,0.88)'; var w = g.measureText(text).width + 36; g.fillRect((256 - w) / 2, 14, w, 68);
     g.strokeStyle = color; g.lineWidth = 4; g.strokeRect((256 - w) / 2, 14, w, 68); g.fillStyle = color; g.fillText(text, 128, 50);
-    var sp = new T.Sprite(new T.SpriteMaterial({ map: new T.CanvasTexture(c), depthTest: false, sizeAttenuation: false })); sp.renderOrder = 10; return sp;
+    var sp = new T.Sprite(new T.SpriteMaterial({ map: new T.CanvasTexture(c), depthTest: true, depthWrite: false, sizeAttenuation: false })); return sp;   // 깊이를 따른다 — 위에서 보면 교량이 이름표를 가리고, 아래에서 보면 이름표가 앞에 온다
   }
   function view(name) {
     if (!three) return;

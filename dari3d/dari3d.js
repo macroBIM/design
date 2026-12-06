@@ -364,10 +364,10 @@
       var a = model.align, cell = function (k, label, unit, wide) { return '<label class="bb-in' + (wide ? ' wide' : '') + '"><span>' + label + '</span><input type="text" spellcheck="false" data-g="align" data-k="' + k + '" value="' + esc(a[k]) + '"><em>' + (unit || '') + '</em></label>'; };
       var bar = '<div class="bb-brbar"><b>교량</b>' + cell('bsta', '시점 측점 (A1)', 'm') + cell('spans', '지간 구성', 'm', true) + cell('width', '교폭', 'm') + '<span class="bb-hint">지간 예 : 30 + 35 + 30</span></div>', col = function (title, body, cls) { return '<div class="bb-col' + (cls ? ' ' + cls : '') + '"><h3>' + title + '</h3>' + body + '</div>'; };
       var copyBtn = function (to, from) { return '<button type="button" class="bb-mini" data-supcopy="' + to + ':same">' + from + '과 동일</button><button type="button" class="bb-mini" data-supcopy="' + to + ':sym">' + from + '과 대칭</button>'; };
-      if (atab === 'prof') return bar + '<div class="bb-cols">' + col('종단 계획고 <small>VIP 의 Station · ELEV. · 곡선길이 — BVC · EVC 는 계산한다</small>', grid('vips'), 'in') + col('계산값', '<div data-out="profrep"></div>') + '</div>';
-      if (atab === 'super') return bar + '<div class="bb-cols">' + col('좌측 편경사 ' + copyBtn('sl', '우측'), grid('sl'), 'in') + col('우측 편경사 ' + copyBtn('sr', '좌측'), grid('sr'), 'in') + col('지점에서의 값 <small>계산값</small>', '<div data-out="superrep"></div>') + '</div>';
+      if (atab === 'prof') return '<div class="bb-cols">' + col('종단 계획고 <small>VIP 의 Station · ELEV. · 곡선길이 — BVC · EVC 는 계산한다</small>', grid('vips'), 'in') + col('계산값', '<div data-out="profrep"></div>') + '</div>';
+      if (atab === 'super') return '<div class="bb-cols">' + col('좌측 편경사 ' + copyBtn('sl', '우측'), grid('sl'), 'in') + col('우측 편경사 ' + copyBtn('sr', '좌측'), grid('sr'), 'in') + col('지점에서의 값 <small>계산값</small>', '<div data-out="superrep"></div>') + '</div>';
       if (atab === 'sup') return bar + '<div class="bb-cols">' + col('지점 <small>계산값 — 하부로 넘길 값</small>', '<div data-out="sup"></div>') + '</div>';
-      return bar + '<div class="bb-cols">' + col('평면 선형 <small>BP · IP · EP 의 좌표와 IP 의 반경 R · 크로소이드 A1 · A2</small>',
+      return '<div class="bb-cols">' + col('평면 선형 <small>BP · IP · EP 의 좌표와 IP 의 반경 R · 크로소이드 A1 · A2</small>',
         '<div class="bb-brbar plain">' + cell('sta0', '선형 시점 Station (BP)', 'm') + '<label class="bb-in"><span>좌표</span><select data-g="align" data-k="axis"><option value="NE"' + (a.axis !== 'EN' ? ' selected' : '') + '>X = 북 · Y = 동 (측량)</option><option value="EN"' + (a.axis === 'EN' ? ' selected' : '') + '>X = 동 · Y = 북 (수학)</option></select></label></div>' + grid('ips'), 'in') +
         col('계산값 <small>선형 계산서</small>', '<div data-out="planrep"></div>') + '</div>';
     } },
@@ -441,7 +441,7 @@
       g += sP(cl.map(xy), COL.cl, 1.4, '7 4');
       c.sup.forEach(function (p) { var a = xy(c.en(p.rel, -c.W / 2)), b = xy(c.en(p.rel, c.W / 2)), col = supCol(p), dx = a[0] - b[0], dy = a[1] - b[1], d = hyp(dx, dy) || 1;
         g += sL(a[0], a[1], b[0], b[1], col, 2) + (zoom ? sT(a[0] + dx / d * 12, a[1] + dy / d * 12 + 4, p.name, { c: col, s: 12, b: 1, a: 'middle' }) : ''); });
-      if (!zoom) { var mp = AL.at(c.bsta + c.L / 2), off = c.W / 2 * K + 18, bx = X(mp) + Math.sin(mp.h) * off, by = Y(mp) + Math.cos(mp.h) * off; g += sT(bx, by + 4, '교량 ' + staTxt(c.bsta) + ' ~ ' + staTxt(c.bsta + c.L), { c: INK, s: 11, b: 1, a: 'middle' }); }
+      if (!zoom) { var mp = AL.at(c.bsta + c.L / 2), off = c.W / 2 * K + 32, bx = X(mp) + Math.sin(mp.h) * off, by = Y(mp) + Math.cos(mp.h) * off; g += sT(bx, by + 4, '교량 ' + staTxt(c.bsta) + ' ~ ' + staTxt(c.bsta + c.L), { c: INK, s: 11, b: 1, a: 'middle' }); }
     }
     //  범례 · 방위
     g += sT(14, 20, zoom ? '교량 평면 (위 = 북)' : '평면 선형 (위 = 북 · 오른쪽 = 동)', { c: DIM });
@@ -594,7 +594,7 @@
     tabs.innerHTML = E.tabs ? E.tabs.map(function (t) { return '<button type="button" data-atab="' + t[0] + '"' + (atab === t[0] ? ' class="on"' : '') + '>' + t[1] + '</button>'; }).join('') : '';
     el('bbForm').innerHTML = E.form(); el('bbForm').scrollTop = 0; el('bbFig').innerHTML = '';
     pv.style.display = 'flex'; refresh();
-    var first = el('bbForm').querySelector(E.stack ? '.bb-g input:not([disabled])' : 'input[type=text]'); if (first) { try { first.focus(); first.select(); } catch (e) {} }
+    var first = el('bbForm').querySelector('input[type=text]:not([disabled])'); if (first) { try { first.focus(); first.select(); } catch (e) {} }
   }
   function closeEdit() { editing = null; var pv = el('bbPv'); if (pv) pv.style.display = 'none'; }
   function closeMenus() { Array.prototype.forEach.call(root.querySelectorAll('.bb-drop.open'), function (d) { d.classList.remove('open'); }); }

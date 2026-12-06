@@ -173,7 +173,7 @@ function initLayout(phpData) {
     + '  <a href="./" class="brand" aria-label="macroBIM"><img class="brand-logo" src="/store/assets/img/macrobim-logo-h.svg" alt="macroBIM" width="135" height="28"></a>'
     + '  <nav class="head-nav">'
     + '    <a class="topnav-item" href="#" data-page="home" aria-current="page">HOME</a>'
-    + '    <a class="topnav-item" href="#" data-page="bribim">BriBIM</a>'
+    + '    <a class="topnav-item" href="#" data-page="dari3d">DARI3D</a>'
     + '    <a class="topnav-item" href="#" data-page="draw-plate3d">PLATE3D</a>'
     + '    <a class="topnav-item" href="#" data-page="draw-pier">PIER</a>'
     + '    <a class="topnav-item" href="#" data-page="draw-pscbox">PSCBOX</a>'
@@ -392,7 +392,7 @@ function initLayout(phpData) {
     + '    <div class="page-view" id="page-draw-gravitywall"><h1 class="page-heading">Gravity Wall Layout</h1><div class="breadcrumb"><a href="#">Home</a> / <a href="#">Retaining Wall</a> / <span>Gravity Wall</span></div><div id="mount-draw-gravitywall"></div></div>'
     + '    <div class="page-view" id="page-draw-invtwall"><h1 class="page-heading">Inverted-T Wall Layout</h1><div class="breadcrumb"><a href="#">Home</a> / <a href="#">Retaining Wall</a> / <span>Inverted-T Wall</span></div><div id="mount-draw-invtwall"></div></div>'
     + '    <div class="page-view" id="page-draw-lwall"><h1 class="page-heading">L-shaped Wall Layout</h1><div class="breadcrumb"><a href="#">Home</a> / <a href="#">Retaining Wall</a> / <span>L-shaped Wall</span></div><div id="mount-draw-lwall"></div></div>'
-    + '    <div class="page-view" id="page-bribim"><h1 class="page-heading">BriBIM</h1><div class="breadcrumb"><a href="#">Home</a> / <span>BriBIM</span></div><div id="mount-bribim"></div></div>'
+    + '    <div class="page-view" id="page-dari3d"><h1 class="page-heading">DARI3D</h1><div class="breadcrumb"><a href="#">Home</a> / <span>DARI3D</span></div><div id="mount-dari3d"></div></div>'
     + '    <div class="page-view" id="page-draw-pier"><h1 class="page-heading">PIER</h1><div class="breadcrumb"><a href="#">Home</a> / <span>PIER</span></div><div id="mount-draw-pier"></div></div>'
     + '    <div class="page-view" id="page-draw-plate3d"><h1 class="page-heading">PLATE3D</h1><div class="breadcrumb"><a href="#">Home</a> / <span>PLATE3D</span></div><div id="mount-draw-plate3d"></div></div>'
     + '    <div class="page-view" id="page-draw-pscbox"><h1 class="page-heading">PSC Box Girder</h1><div class="breadcrumb"><a href="#">Home</a> / <span>PSCBOX</span></div><div id="mount-draw-pscbox"></div></div>'
@@ -869,7 +869,7 @@ function _bindNavigation() {
         if (pageId === 'draw-gravitywall') { mountDrawing('gravitywall'); ensureGravityWall(); }
         if (pageId === 'draw-invtwall') { mountDrawing('invtwall'); ensureInvtWall(); }
         if (pageId === 'draw-lwall') { mountDrawing('lwall'); ensureLWall(); }
-        if (pageId === 'bribim') { ensureBribim(); }
+        if (pageId === 'dari3d') { ensureDari3d(); }
         if (pageId === 'draw-pier') { mountDrawing('pier'); ensurePier(); }
         if (pageId === 'draw-plate3d') { ensurePlate3d(); }
         //  PSCBOX · REBAR 도 서버 엔진 화면(rebar_srv) — 계산은 비공개 PHP, 브라우저엔 그리기만. 옛 JS 판(ensurePscbox · ensurePscboxUnified)은 남겨 둠
@@ -986,18 +986,18 @@ function _bindNavigation() {
         relabelPier(m);
     }
 
-    //  BriBIM — 콘크리트 교량 BIM (design/bribim/bribim.js · 왼쪽 단계 메뉴 · 가운데 입력 · 오른쪽 3D). 2026-12-03.
+    //  DARI3D — 콘크리트 교량 BIM (design/dari3d/dari3d.js · 위 도구줄 · 왼쪽 목록 · 오른쪽 3D). 2026-12-03 BriBIM 으로 시작, 12-06 에 이름을 DARI3D 로.
     //  자기 DOM id(bb…)만 쓰므로 mountDrawing 목록에 넣지 않는다. 한 번 만든 화면은 그대로 두고 돌아오면 깨우기만 한다.
-    function ensureBribim() {
-        var m = document.getElementById('mount-bribim'); if (!m) return;
-        var go = function () { if (!window.BRIBIM) return; if (!m.firstElementChild) window.BRIBIM.mount('mount-bribim'); else window.BRIBIM.wake(); };
-        if (window.BRIBIM) { go(); return; }
-        if (window._bribimLoading) return;
-        window._bribimLoading = true;
+    function ensureDari3d() {
+        var m = document.getElementById('mount-dari3d'); if (!m) return;
+        var go = function () { if (!window.DARI3D) return; if (!m.firstElementChild) window.DARI3D.mount('mount-dari3d'); else window.DARI3D.wake(); };
+        if (window.DARI3D) { go(); return; }
+        if (window._dari3dLoading) return;
+        window._dari3dLoading = true;
         var sc = document.createElement('script');
-        sc.src = 'https://macrobim.github.io/design/bribim/bribim.js?v=' + Date.now();
-        sc.onload = function () { window._bribimLoading = false; go(); };
-        sc.onerror = function () { window._bribimLoading = false; m.innerHTML = '<p style="color:#b91c1c;padding:16px;">bribim.js failed to load.</p>'; };
+        sc.src = 'https://macrobim.github.io/design/dari3d/dari3d.js?v=' + Date.now();
+        sc.onload = function () { window._dari3dLoading = false; go(); };
+        sc.onerror = function () { window._dari3dLoading = false; m.innerHTML = '<p style="color:#b91c1c;padding:16px;">dari3d.js failed to load.</p>'; };
         document.head.appendChild(sc);
     }
     function ensurePier() {

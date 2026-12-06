@@ -793,8 +793,8 @@
     // 선형 창 : 그림이 위에 꽉 차고 그 밑에 입력 표 (ALine 방식)
     '.bb-tabs{display:none;gap:6px;padding:10px 16px 0;flex:0 0 auto}.bb-win.stack .bb-tabs{display:flex}' +
     '.bb-tabs button{font:inherit;font-size:12px;font-weight:600;color:#475569;background:#fff;border:1px solid var(--line);border-radius:6px;padding:6px 16px;cursor:pointer}.bb-tabs button:hover{background:#f1f5f9}.bb-tabs button.on{background:var(--dim);border-color:var(--dim);color:#fff}' +
-    '.bb-win.stack{width:min(1320px,97vw);height:min(920px,95vh);max-height:none}.bb-win.stack .bb-win-body{flex-direction:column;gap:10px;padding-top:10px}' +
-    '.bb-win.stack .bb-fig{order:1;flex:1 1 0;min-height:230px}.bb-win.stack .bb-fig svg{max-height:none}.bb-win.stack .bb-form{order:2;flex:0 0 auto;max-width:none;min-width:0;max-height:47%;padding-right:2px}' +
+    '.bb-win.stack{width:min(1320px,97vw);height:min(860px,95vh);max-height:none}.bb-win.stack .bb-win-body{flex-direction:column;gap:10px;padding-top:10px}' +
+    '.bb-win.stack .bb-fig{order:1;flex:0 0 auto;height:clamp(250px,42vh,400px)}.bb-win.stack .bb-fig svg{max-height:none}.bb-win.stack .bb-form{order:2;flex:1 1 0;max-width:none;min-width:0;min-height:0;padding-right:2px}' +
     '.bb-brbar{display:flex;flex-wrap:wrap;align-items:center;gap:7px 18px;border:1px solid var(--hair);border-radius:8px;padding:7px 12px;margin-bottom:8px;background:#f8fafc}.bb-brbar.plain{border:0;background:none;padding:0 0 2px}.bb-brbar b{color:#0f172a}.bb-hint{color:#94a3b8;font-size:11px}' +
     '.bb-in{display:inline-flex;align-items:center;gap:6px;color:#334155}.bb-in input,.bb-in select{border:1px solid var(--line);border-radius:6px;padding:4px 8px;font:inherit;width:104px;background:#fff}.bb-in select{width:auto}.bb-in.wide input{width:210px}.bb-in input:focus,.bb-in select:focus{outline:2px solid #bfdbfe;border-color:var(--dim)}.bb-in em{font-style:normal;color:#94a3b8;font-size:12px}' +
     '.bb-cols{display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap}.bb-col{flex:1 1 300px;min-width:0;border:1px solid var(--hair);border-radius:8px;padding:9px 11px}.bb-col.in{flex:0 1 auto}' +

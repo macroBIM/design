@@ -20,13 +20,13 @@
   var STORE_KEY = 'dari3d.model.v3', OLD_KEYS = ['bribim.model.v3', 'bribim.model.v2'];   // 이름을 바꾸기 전에 저장한 값도 읽는다
 
   // ── 모델 ──────────────────────────────────────────────────────────────────
-  //  section 의 미리 넣은 치수는 **예시값**이다 — 표준도 값이 아니다.
-  var PRESETS = {
-    'I 1800': { H: 1800, Bt: 800, Tt: 160, Ht: 100, Tw: 200, Bb: 660, Tb: 200, Hb: 180 },
-    'I 2000': { H: 2000, Bt: 900, Tt: 180, Ht: 120, Tw: 220, Bb: 700, Tb: 220, Hb: 200 },
-    'I 2400': { H: 2400, Bt: 1000, Tt: 180, Ht: 120, Tw: 220, Bb: 760, Tb: 240, Hb: 220 },
-    'T 2000 (상부 넓음)': { H: 2000, Bt: 1500, Tt: 160, Ht: 100, Tw: 200, Bb: 700, Tb: 220, Hb: 200 }
-  };
+  //  거더 = 단면 타입 → 세그먼트 → 거더 타입 → 배치 (사용자 2026-12-06).  치수는 **예시값**이다 — 표준도 값이 아니다.
+  //    sections  단면 타입 : 이름 + 변수 8개(mm)
+  //    segments  세그먼트  : 단면 타입을 부르면서 변수를 지정한다 — v1 = 시작 단면, v2 = 끝 단면 (「Tw=600, H=2200」 꼴. 비우면 그대로)
+  //    girders   거더 타입 : 세그먼트를 차례로 부르면서 길이(m)를 지정한다 — 길이를 비운 세그먼트가 남는 길이를 갖는다
+  //    girder.type = 놓을 거더 타입
+  var SEG4 = function (sec) { return [{ name: 'END', sec: sec, v1: 'Tw=600', v2: '' }, { name: 'TR1', sec: sec, v1: 'Tw=600', v2: 'Tw=220' }, { name: 'MID', sec: sec, v1: '', v2: '' }, { name: 'TR2', sec: sec, v1: 'Tw=220', v2: 'Tw=600' }]; };
+  var PARTS5 = function () { return [{ seg: 'END', len: 1.5 }, { seg: 'TR1', len: 1.0 }, { seg: 'MID', len: '' }, { seg: 'TR2', len: 1.0 }, { seg: 'END', len: 1.5 }]; };
   var DEF = {
     name: '새 교량',
     //  선형 (ALine 방식) : axis = 좌표 읽는 법 ('NE' X=북 · Y=동 / 'EN' X=동 · Y=북) · sta0 = BP 의 Station · bsta = 교량 시점(A1) 측점
@@ -34,8 +34,10 @@
              ips: [{ x: 0, y: 0, R: '', A1: '', A2: '' }, { x: 0, y: 200, R: '', A1: '', A2: '' }],
              vips: [{ sta: 0, el: 49.4, L: '' }, { sta: 200, el: 52.4, L: '' }],
              sl: [{ sta: 0, pct: -2 }], sr: [{ sta: 0, pct: -2 }] },
-    section: { preset: 'I 2000', H: 2000, Bt: 900, Tt: 180, Ht: 120, Tw: 220, Bb: 700, Tb: 220, Hb: 200 },
-    girder: { n: 5, spacing: 2.5, offset: 0, gap: 0.05, bearing: 0.35, xmid: 1, xthk: 300 },
+    sections: [{ name: 'I2000', H: 2000, Bt: 900, Tt: 180, Ht: 120, Tw: 220, Bb: 700, Tb: 220, Hb: 200 }],
+    segments: SEG4('I2000'),
+    girders: [{ name: 'GA', parts: PARTS5() }],
+    girder: { type: 'GA', n: 5, spacing: 2.5, offset: 0, gap: 0.05, bearing: 0.35, xmid: 1, xthk: 300 },
     deck: { slab: 240, haunch: 50, pave: 80, lw: 450, lh: 1000, rw: 450, rh: 1000 }
   };
   var EXAMPLE = { name: '예제 — 곡선 3경간 (R 600 · 크로소이드)',
@@ -44,15 +46,17 @@
                            vips: [{ sta: 1000, el: 60.0, L: '' }, { sta: 1260, el: 65.2, L: 160 }, { sta: 1863, el: 59.17, L: '' }],
                            sl: [{ sta: 1000, pct: -2 }, { sta: 1118, pct: -2 }, { sta: 1222, pct: -4 }, { sta: 1641, pct: -4 }, { sta: 1746, pct: -2 }, { sta: 1863, pct: -2 }],
                            sr: [{ sta: 1000, pct: -2 }, { sta: 1118, pct: -2 }, { sta: 1222, pct: 4 }, { sta: 1641, pct: 4 }, { sta: 1746, pct: -2 }, { sta: 1863, pct: -2 }] },
-                  section: PRESETS['I 2400'], girder: { n: 6, spacing: 2.1, offset: 0, gap: 0.05, bearing: 0.4, xmid: 2, xthk: 300 }, deck: { slab: 240, haunch: 60, pave: 80, lw: 450, lh: 1000, rw: 450, rh: 1000 } };
-  var ALIGN_ARR = { ips: ['x', 'y', 'R', 'A1', 'A2'], vips: ['sta', 'el', 'L'], sl: ['sta', 'pct'], sr: ['sta', 'pct'] };
-  var GROUPS = ['align', 'section', 'girder', 'deck'];
+                  sections: [{ name: 'I2400', H: 2400, Bt: 1000, Tt: 180, Ht: 120, Tw: 220, Bb: 760, Tb: 240, Hb: 220 }], segments: SEG4('I2400'), girders: [{ name: 'GA', parts: PARTS5() }],
+                  girder: { type: 'GA', n: 6, spacing: 2.1, offset: 0, gap: 0.05, bearing: 0.4, xmid: 2, xthk: 300 }, deck: { slab: 240, haunch: 60, pave: 80, lw: 450, lh: 1000, rw: 450, rh: 1000 } };
+  var ALIGN_KEYS = ['ips', 'vips', 'sl', 'sr'], TOPS = ['sections', 'segments', 'girders'];
+  var ALIGN_ARR = { ips: ['x', 'y', 'R', 'A1', 'A2'], vips: ['sta', 'el', 'L'], sl: ['sta', 'pct'], sr: ['sta', 'pct'], sections: ['name', 'H', 'Bt', 'Tt', 'Ht', 'Tw', 'Bb', 'Tb', 'Hb'], segments: ['name', 'sec', 'v1', 'v2'], parts: ['seg', 'len'] };
+  var GROUPS = ['align', 'girder', 'deck'];
   var model = JSON.parse(JSON.stringify(DEF));
   var layers = { align: true, girder: true, xbeam: true, slab: true, pave: true, barrier: true };
   var LAYER_NAMES = [['align', '선형'], ['girder', '거더'], ['xbeam', '가로보'], ['slab', '바닥판'], ['pave', '포장'], ['barrier', '방호벽']];
   var COL = { girder: '#eef2f6', xbeam: '#c9d2dd', slab: '#b9c3cf', pave: '#4b5563', barrier: '#dfe5ec', cl: '#f87171', abut: '#2dd4bf', pier: '#60a5fa' };
   var folds = { sup: false, bear: true };
-  var root = null, three = null, editing = null, atab = 'plan';
+  var root = null, three = null, editing = null, atab = 'plan', gtab = 'sec', gcur = 0, cur = { sections: 0, segments: 0 };   // atab · gtab = 선형 · 거더 창의 탭, gcur = 고치는 거더 타입, cur = 그림에 보이는 줄
 
   function el(id) { return document.getElementById(id); }
   function esc(v) { return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
@@ -78,10 +82,17 @@
     if (!a || typeof a !== 'object') return;
     if (!Array.isArray(a.ips) && (a.R != null || a.grade != null || a.el0 != null || a.cross != null)) a = oldAlign(a);
     ['axis', 'sta0', 'bsta', 'spans', 'width'].forEach(function (k) { if (a[k] != null && typeof a[k] !== 'object') model.align[k] = a[k]; });
-    Object.keys(ALIGN_ARR).forEach(function (k) {
+    ALIGN_KEYS.forEach(function (k) {
       if (!Array.isArray(a[k])) return;
       model.align[k] = a[k].slice(0, 300).filter(function (r) { return r && typeof r === 'object'; }).map(function (r) { var o = {}; ALIGN_ARR[k].forEach(function (f) { o[f] = r[f] != null && typeof r[f] !== 'object' ? r[f] : ''; }); return o; });
     });
+  }
+  function ensure() {   // 단면 · 세그먼트 · 거더 타입이 적어도 하나씩은 있게
+    if (!model.sections.length) model.sections = copy(DEF.sections);
+    if (!model.segments.length) model.segments = [{ name: 'SEG1', sec: model.sections[0].name, v1: '', v2: '' }];
+    if (!model.girders.length) model.girders = [{ name: 'G1', parts: [] }];
+    model.girders.forEach(function (g) { if (!g.parts.length) g.parts = [{ seg: model.segments[0].name, len: '' }]; });
+    gcur = clamp(gcur, 0, model.girders.length - 1); cur.sections = clamp(cur.sections, 0, model.sections.length - 1); cur.segments = clamp(cur.segments, 0, model.segments.length - 1);
   }
   function take(m) {   // 바깥에서 온 값(저장 · 파일 · 예제)을 모델에 — 아는 칸만 받는다
     if (!m || typeof m !== 'object') return false;
@@ -89,6 +100,15 @@
       if (g === 'align') { takeAlign(m.align); return; }
       if (m[g] && typeof m[g] === 'object') Object.keys(DEF[g]).forEach(function (k) { if (m[g][k] != null && typeof m[g][k] !== 'object') model[g][k] = m[g][k]; });
     });
+    var prim = function (v) { return v != null && typeof v !== 'object' ? v : ''; }, rowsFrom = function (a, keys) { return (Array.isArray(a) ? a : []).slice(0, 300).filter(function (r) { return r && typeof r === 'object'; }).map(function (r) { var o = {}; keys.forEach(function (f) { o[f] = prim(r[f]); }); return o; }); };
+    if (Array.isArray(m.sections) && m.sections.length) {
+      model.sections = rowsFrom(m.sections, ALIGN_ARR.sections); model.segments = rowsFrom(m.segments, ALIGN_ARR.segments);
+      model.girders = (Array.isArray(m.girders) ? m.girders : []).filter(function (g) { return g && typeof g === 'object'; }).slice(0, 40).map(function (g) { return { name: String(prim(g.name)), parts: rowsFrom(g.parts, ALIGN_ARR.parts) }; });
+    } else if (m.section && typeof m.section === 'object') {   // 12-06 이전의 모델 : 단면 하나를 지간 내내 썼다
+      var s1 = { name: 'SEC1' }; ALIGN_ARR.sections.slice(1).forEach(function (k) { s1[k] = prim(m.section[k]) === '' ? DEF.sections[0][k] : m.section[k]; });
+      model.sections = [s1]; model.segments = [{ name: 'SEG1', sec: 'SEC1', v1: '', v2: '' }]; model.girders = [{ name: 'G1', parts: [{ seg: 'SEG1', len: '' }] }]; model.girder.type = 'G1';
+    }
+    ensure();
     if (typeof m.name === 'string') model.name = m.name.slice(0, 80);
     return true;
   }
@@ -117,7 +137,7 @@
       var x = new XMLHttpRequest(); x.open('POST', API, true); x.setRequestHeader('Content-Type', 'application/json'); x.timeout = 30000;
       x.onload = function () { var r = null; try { r = JSON.parse(x.responseText); } catch (e) {} done(r, r ? '' : '서버 답을 읽지 못했습니다 (HTTP ' + x.status + ')'); };
       x.onerror = function () { done(null, '서버에 닿지 못했습니다'); }; x.ontimeout = function () { done(null, '서버가 제때 답하지 않았습니다'); };
-      x.send(JSON.stringify({ mode: 'dari3d', model: { align: model.align, section: model.section, girder: model.girder, deck: model.deck } }));
+      x.send(JSON.stringify({ mode: 'dari3d', model: { align: model.align, sections: model.sections, segments: model.segments, girders: model.girders, girder: model.girder, deck: model.deck } }));
     } catch (e) { done(null, '서버에 물을 수 없습니다'); }
   }
   function paint(fitView) { refresh(); draw3d(fitView); }
@@ -180,11 +200,14 @@
     var h = '<div class="bb-result ' + (warn ? 'warn' : 'ok') + '"><b>' + (warn ? '! 확인' : '✓ Succeed') + '</b> · ' + esc(model.name) + '<br>PSC 빔교 · 지간 ' + c.spans.length + ' · 길이 ' + f2(c.L) + ' m · 거더 ' + c.girders.length + ' · 받침 ' + c.bearings.length + (warn ? '<br>' + esc(warn) : '') + '</div>';
     h += sect('align', '선형', 1, '줄을 눌러 입력', row('align', sw(COL.cl) + '중심선', f2(c.L) + ' m', c.R ? 'R ' + f1(c.R) : '직선') + row('align', '<i class="sw none"></i>종단 · 교폭', pc(c.g, 2) + ' %', '교폭 ' + f2(c.W)) + row('align', '<i class="sw none"></i>선형', 'IP ' + c.nIP + ' · VIP ' + c.nVIP, staTxt(c.sta0) + ' ~'), 'align');
     h += sect('sup', '지점', c.sup.length, '', c.sup.map(function (p) { return row('align', sw(supCol(p)) + p.name, staTxt(p.sta), 'EL ' + f2(p.y)); }).join(''), 'align');
-    h += sect('section', '거더 단면', 1, '줄을 눌러 입력', row('section', sw(COL.girder) + esc(model.section.preset), 'H ' + Math.round(c.sec.H * 1000), f3(c.sec.A) + ' m²'), 'section');
+    var T = c.types, P = c.polys, mm = function (v) { return Math.round(v * 1000); };
+    h += sect('gsec', '단면', T.sec.length, '줄을 눌러 입력', T.sec.map(function (q) { return row('girder:sec', sw(COL.girder) + esc(q.name), 'H ' + mm(P[q.i].H), f3(P[q.i].A) + ' m²'); }).join(''));
+    h += sect('gseg', '세그먼트', T.seg.length, '단면을 변수와 함께 부른다', T.seg.map(function (q) { var a = P[q.i0], b = P[q.i1]; return row('girder:seg', '<i class="sw none"></i>' + esc(q.name), esc(q.sec), 'Tw ' + mm(a.Tw) + (q.i0 !== q.i1 ? ' → ' + mm(b.Tw) : '')); }).join(''));
+    h += sect('ggt', '거더', T.g.length, '세그먼트를 길이와 함께 부른다', T.g.map(function (q) { return row('girder:gt', '<i class="sw none"></i>' + esc(q.name), q.parts.length + ' 조각', q.used ? '배치함' : ''); }).join(''));
     h += sect('girder', '거더 배치', c.girders.length, '줄을 눌러 입력',
-      c.offs.map(function (o, j) { var Ls = 0; c.girders.forEach(function (g) { if (g.j === j) Ls += g.L; }); return row('girder', sw(COL.girder) + 'G' + (j + 1), (o >= 0 ? '+' : '') + f2(o), f2(Ls) + ' m'); }).join('') +
-      row('girder', sw(COL.xbeam) + '가로보', '지간마다 ' + (c.xmid + 2), Math.round(c.xthk * 1000) + ' mm'), 'girder');
-    h += sect('bear', '받침', c.bearings.length, '하부로 넘길 값', c.bearings.slice().sort(function (p, q) { return p.sta - q.sta || p.o - q.o; }).map(function (b) { return row('girder', '<i class="sw none"></i>' + b.sup + (b.side ? ' <small>' + b.side.charAt(0) + '</small>' : '') + ' · ' + b.g, staTxt(b.sta), 'EL ' + f3(b.y)); }).join(''), 'girder');
+      c.offs.map(function (o, j) { var Ls = 0; c.girders.forEach(function (g) { if (g.j === j) Ls += g.L; }); return row('girder:lay', sw(COL.girder) + 'G' + (j + 1), (o >= 0 ? '+' : '') + f2(o), f2(Ls) + ' m'); }).join('') +
+      row('girder:lay', sw(COL.xbeam) + '가로보', '지간마다 ' + (c.xmid + 2), Math.round(c.xthk * 1000) + ' mm'), 'girder');
+    h += sect('bear', '받침', c.bearings.length, '하부로 넘길 값', c.bearings.slice().sort(function (p, q) { return p.sta - q.sta || p.o - q.o; }).map(function (b) { return row('girder:lay', '<i class="sw none"></i>' + b.sup + (b.side ? ' <small>' + b.side.charAt(0) + '</small>' : '') + ' · ' + b.g, staTxt(b.sta), 'EL ' + f3(b.y)); }).join(''), 'girder');
     h += sect('deck', '바닥판 · 부대시설', null, '줄을 눌러 입력',
       row('deck', sw(COL.slab) + '슬래브', Math.round(c.deck.slab * 1000) + ' mm', '헌치 ' + Math.round(c.deck.haunch * 1000)) + row('deck', sw(COL.pave) + '포장', Math.round(c.deck.pave * 1000) + ' mm', '') +
       row('deck', sw(COL.barrier) + '방호벽 (왼쪽)', c.deck.lw ? Math.round(c.deck.lw * 1000) + '×' + Math.round(c.deck.lh * 1000) : '없음', '') + row('deck', sw(COL.barrier) + '방호벽 (오른쪽)', c.deck.rw ? Math.round(c.deck.rw * 1000) + '×' + Math.round(c.deck.rh * 1000) : '없음', ''), 'deck');
@@ -203,25 +226,45 @@
     ips: { name: function (i, n) { return i === 0 ? 'BP' : (i === n - 1 ? 'EP' : 'IP' + i); }, cols: [['x', 'X 좌표 (m)'], ['y', 'Y 좌표 (m)'], ['R', '반경 R (m)'], ['A1', '크로 A1'], ['A2', '크로 A2']], off: function (i, n, k) { return (i === 0 || i === n - 1) && k !== 'x' && k !== 'y'; }, min: 2 },
     vips: { name: function (i) { return 'VIP' + (i + 1); }, cols: [['sta', 'Station (m)'], ['el', 'ELEV. (m)'], ['L', '곡선길이 (m)']], off: function (i, n, k) { return (i === 0 || i === n - 1) && k === 'L'; }, min: 2 },
     sl: { name: function (i) { return i + 1; }, cols: [['sta', 'Station (m)'], ['pct', '편경사 (%)']], off: function () { return false; }, min: 1 },
-    sr: { name: function (i) { return i + 1; }, cols: [['sta', 'Station (m)'], ['pct', '편경사 (%)']], off: function () { return false; }, min: 1 }
+    sr: { name: function (i) { return i + 1; }, cols: [['sta', 'Station (m)'], ['pct', '편경사 (%)']], off: function () { return false; }, min: 1 },
+    sections: { name: function (i) { return i + 1; }, cols: [['name', '이름', 'txt'], ['H', '높이 H'], ['Bt', '상부 플랜지 폭 Bt'], ['Tt', '상부 두께 Tt'], ['Ht', '상부 헌치 Ht'], ['Tw', '복부 두께 Tw'], ['Bb', '하부 플랜지 폭 Bb'], ['Tb', '하부 두께 Tb'], ['Hb', '하부 헌치 Hb']], off: function () { return false; }, min: 1 },
+    segments: { name: function (i) { return i + 1; }, cols: [['name', '이름', 'txt'], ['sec', '단면 타입', 'sel:sections'], ['v1', '시작 단면의 변수', 'wide'], ['v2', '끝 단면의 변수 (비우면 시작과 같다)', 'wide']], off: function () { return false; }, min: 1 },
+    parts: { name: function (i) { return i + 1; }, cols: [['seg', '세그먼트', 'sel:segments'], ['len', '길이 (m)']], off: function () { return false; }, min: 1 }
   };
+  function rowsOf(arr) { return arr === 'sections' ? model.sections : arr === 'segments' ? model.segments : arr === 'parts' ? (model.girders[gcur] || model.girders[0]).parts : model.align[arr]; }
+  function cellHtml(arr, i, c, r, off) {   // 표의 한 칸 : 숫자 · 글자 · 고르기
+    var at = ' data-g="rows" data-arr="' + arr + '" data-i="' + i + '" data-k="' + c[0] + '"', kind = c[2] || '';
+    if (kind.indexOf('sel:') === 0) { var names = model[kind.slice(4)].map(function (q) { return String(q.name); }).filter(function (n) { return n !== ''; }), v = String(r[c[0]]); if (names.indexOf(v) < 0) names.unshift(v);
+      return '<select' + at + '>' + names.map(function (n) { return '<option' + (n === v ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select>'; }
+    return '<input type="text" spellcheck="false"' + (kind ? ' class="' + (kind === 'wide' ? 'l w' : 'l') + '"' : '') + at + ' value="' + esc(r[c[0]]) + '"' + (off ? ' disabled' : '') + '>';
+  }
   function grid(arr) {
-    var G = GRID[arr], rows = model.align[arr], n = rows.length, h = '<table class="bb-g" data-grid="' + arr + '"><tr><th></th>' + G.cols.map(function (c) { return '<th>' + c[1] + '</th>'; }).join('') + '<th class="op"></th></tr>';
+    var G = GRID[arr], rows = rowsOf(arr), n = rows.length, h = '<table class="bb-g" data-grid="' + arr + '"><tr><th></th>' + G.cols.map(function (c) { return '<th>' + c[1] + '</th>'; }).join('') + '<th class="op"></th></tr>';
     rows.forEach(function (r, i) {
-      h += '<tr><td class="nm">' + G.name(i, n) + '</td>' + G.cols.map(function (c) { return '<td><input type="text" spellcheck="false" data-g="align" data-arr="' + arr + '" data-i="' + i + '" data-k="' + c[0] + '" value="' + esc(r[c[0]]) + '"' + (G.off(i, n, c[0]) ? ' disabled' : '') + '></td>'; }).join('') +
+      h += '<tr><td class="nm">' + G.name(i, n) + '</td>' + G.cols.map(function (c) { return '<td>' + cellHtml(arr, i, c, r, G.off(i, n, c[0])) + '</td>'; }).join('') +
            '<td class="op"><button type="button" data-rowadd="' + arr + ':' + i + '" title="아래에 줄 추가">+</button><button type="button" data-rowdel="' + arr + ':' + i + '" title="이 줄 삭제"' + (n <= G.min ? ' disabled' : '') + '>−</button></td></tr>';
     });
     return h + '</table>';
   }
-  function blankRow(arr) { var o = {}; ALIGN_ARR[arr].forEach(function (k) { o[k] = ''; }); return o; }
+  function blankRow(arr, from) {   // 새 줄 — 단면 · 세그먼트는 그 줄을 베껴 새 이름으로, 거더의 조각은 같은 세그먼트로
+    var o = {}; ALIGN_ARR[arr].forEach(function (k) { o[k] = ''; });
+    if (from && (arr === 'sections' || arr === 'segments')) { o = copy(from); var base = String(from.name || arr.charAt(0).toUpperCase()), n = 2, has = function (nm) { return model[arr].some(function (q) { return String(q.name) === nm; }); }; while (has(base + '-' + n)) n++; o.name = base + '-' + n; }
+    else if (arr === 'parts') o.seg = from ? from.seg : model.segments[0].name;
+    return o;
+  }
+  function rename(arr, old, nw) {   // 이름을 고치면 그 이름을 부르던 곳도 따라간다
+    old = String(old); nw = String(nw); if (old === '' || old === nw || model[arr].some(function (q) { return String(q.name) === old; })) return;
+    if (arr === 'sections') model.segments.forEach(function (q) { if (String(q.sec) === old) q.sec = nw; });
+    else model.girders.forEach(function (g) { g.parts.forEach(function (q) { if (String(q.seg) === old) q.seg = nw; }); });
+  }
   function regrid(focus) {   // 표의 줄 수가 바뀌었다 — 입력 칸을 다시 만들고 그림 · 3D 를 고친다
-    save(); el('bbForm').innerHTML = EDIT.align.form(); refresh(); ask(true);
+    ensure(); save(); el('bbForm').innerHTML = EDIT[editing].form(); refresh(); ask(true);
     if (focus) { var t = el('bbForm').querySelector('[data-arr="' + focus[0] + '"][data-i="' + focus[1] + '"][data-k="' + focus[2] + '"]'); if (t && !t.disabled) { try { t.focus(); t.select(); } catch (e) {} } }
   }
   function gridPaste(t, text) {   // 엑셀에서 복사한 여러 칸(탭 · 줄바꿈)을 그 칸에서부터 채운다
-    var arr = t.getAttribute('data-arr'), i0 = +t.getAttribute('data-i'), keys = ALIGN_ARR[arr], j0 = keys.indexOf(t.getAttribute('data-k')), rows = model.align[arr];
+    var arr = t.getAttribute('data-arr'), i0 = +t.getAttribute('data-i'), keys = ALIGN_ARR[arr], j0 = keys.indexOf(t.getAttribute('data-k')), rows = rowsOf(arr);
     var lines = String(text).replace(/\r/g, '').split('\n'); while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
-    lines.slice(0, 300).forEach(function (ln, r) { while (rows.length <= i0 + r) rows.push(blankRow(arr)); ln.split('\t').forEach(function (v, k) { if (j0 + k < keys.length) rows[i0 + r][keys[j0 + k]] = v.trim(); }); });
+    lines.slice(0, 300).forEach(function (ln, r) { while (rows.length <= i0 + r) rows.push(blankRow(arr, arr === 'parts' ? rows[rows.length - 1] : null)); ln.split('\t').forEach(function (v, k) { if (j0 + k < keys.length) rows[i0 + r][keys[j0 + k]] = v.trim(); }); });
     regrid([arr, i0, keys[j0]]);
   }
   var EDIT = {
@@ -237,19 +280,20 @@
         '<div class="bb-brbar plain">' + cell('sta0', '선형 시점 Station (BP)', 'm') + '<label class="bb-in"><span>좌표</span><select data-g="align" data-k="axis"><option value="NE"' + (a.axis !== 'EN' ? ' selected' : '') + '>X = 북 · Y = 동 (측량)</option><option value="EN"' + (a.axis === 'EN' ? ' selected' : '') + '>X = 동 · Y = 북 (수학)</option></select></label></div>' + grid('ips'), 'in') +
         col('계산값 <small>선형 계산서</small>', '<div data-out="planrep"></div>') + '</div>';
     } },
-    section: { title: '거더 단면', sub: 'Girder section — 이 단면이 지간마다 밀려 거더가 된다', fig: 'secfig', form: function () {
-      var S = model.section;
-      return card('형식', '<label class="bb-f"><span>미리 넣은 치수</span><select data-g="section" data-k="preset">' + Object.keys(PRESETS).concat(['직접 입력']).map(function (k) { return '<option' + (S.preset === k ? ' selected' : '') + '>' + esc(k) + '</option>'; }).join('') + '</select><em></em><small>예시 치수다 — 표준도 값이 아니다</small></label>') +
-        card('치수', field('section', 'H', '높이 H', 'mm') + field('section', 'Bt', '상부 플랜지 폭', 'mm') + field('section', 'Tt', '상부 플랜지 두께', 'mm') + field('section', 'Ht', '상부 헌치 높이', 'mm') +
-          field('section', 'Tw', '복부 두께', 'mm') + field('section', 'Bb', '하부 플랜지 폭', 'mm') + field('section', 'Tb', '하부 플랜지 두께', 'mm') + field('section', 'Hb', '하부 헌치 높이', 'mm')) +
-        card('단면 값 <small>(계산값)</small>', '<div data-out="secval"></div>') +
-        '<p class="bb-note">이번 판 : I형 · T형(상부 플랜지를 넓힌 것). 박스 단면과 구간별 단면 변화는 다음에 넣는다.</p>';
-    } },
-    girder: { title: '거더 배치', sub: 'Girder layout — 거더는 지간마다 곧은 단순보 (곡선교도 거더는 곧고 바닥판만 휜다)', fig: 'xsec', form: function () {
-      return card('배치', field('girder', 'n', '거더 수', '개') + field('girder', 'spacing', '거더 간격', 'm') + field('girder', 'offset', '중심에서 옮김', 'm', '+ = 오른쪽으로')) +
-        card('거더 끝', field('girder', 'gap', '지점 중심 ~ 거더 끝', 'm') + field('girder', 'bearing', '거더 끝 ~ 받침 중심', 'm')) +
-        card('가로보', field('girder', 'xmid', '지간 안 가로보 수', '개', '받침 위 가로보는 늘 놓는다') + field('girder', 'xthk', '가로보 두께', 'mm')) +
-        card('거더 <small>(계산값)</small>', '<div data-out="gsum"></div>') + card('받침표 <small>(하부로 넘길 값)</small>', '<div data-out="bear"></div>');
+    girder: { title: '거더', sub: 'Girder — 단면 타입 → 세그먼트 → 거더 타입 → 배치. 세그먼트는 단면을 변수와 함께 부르고, 거더는 세그먼트를 길이와 함께 부른다', fig: 'girderfig', stack: true,
+      tabs: [['sec', '단면'], ['seg', '세그먼트'], ['gt', '거더'], ['lay', '배치']], form: function () {
+      var G = model.girder, col = function (title, body, cls) { return '<div class="bb-col' + (cls ? ' ' + cls : '') + '"><h3>' + title + '</h3>' + body + '</div>'; };
+      var cell = function (k, label, unit) { return '<label class="bb-in"><span>' + label + '</span><input type="text" spellcheck="false" data-g="girder" data-k="' + k + '" value="' + esc(G[k]) + '"><em>' + (unit || '') + '</em></label>'; };
+      var names = function (a, v) { return a.map(function (q) { return '<option' + (String(q.name) === String(v) ? ' selected' : '') + '>' + esc(q.name) + '</option>'; }).join(''); };
+      if (gtab === 'seg') return '<div class="bb-cols">' + col('세그먼트 <small>단면 타입을 부르면서 변수를 지정한다 — 예 : Tw=600, H=2200 (mm). 시작과 끝이 다르면 그 사이를 곧게 잇는다</small>', grid('segments'), 'in') + col('계산값', '<div data-out="segrep"></div>') + '</div>';
+      if (gtab === 'gt') { var g = model.girders[gcur];
+        return '<div class="bb-cols">' + col('거더 타입 <small>세그먼트를 차례로 부르면서 길이를 지정한다 — 길이를 비운 세그먼트가 남는 길이를 갖는다</small>',
+          '<div class="bb-brbar plain"><label class="bb-in"><span>고칠 타입</span><select data-gsel>' + names(model.girders, g.name) + '</select></label><label class="bb-in"><span>이름</span><input type="text" spellcheck="false" data-gname value="' + esc(g.name) + '"></label>' +
+          '<button type="button" class="bb-mini" data-act="gtadd">타입 추가</button><button type="button" class="bb-mini" data-act="gtdel"' + (model.girders.length < 2 ? ' disabled' : '') + '>이 타입 삭제</button></div>' + grid('parts'), 'in') + col('계산값 <small>첫 거더의 길이에 깔아 본 것</small>', '<div data-out="gtrep"></div>') + '</div>'; }
+      if (gtab === 'lay') return '<div class="bb-brbar"><b>배치</b><label class="bb-in"><span>거더 타입</span><select data-g="girder" data-k="type">' + names(model.girders, G.type) + '</select></label>' + cell('n', '거더 수', '개') + cell('spacing', '간격', 'm') + cell('offset', '중심에서 옮김', 'm') + '</div>' +
+        '<div class="bb-brbar"><b>거더 끝 · 가로보</b>' + cell('gap', '지점 중심 ~ 거더 끝', 'm') + cell('bearing', '거더 끝 ~ 받침 중심', 'm') + cell('xmid', '지간 안 가로보', '개') + cell('xthk', '가로보 두께', 'mm') + '</div>' +
+        '<div class="bb-cols">' + col('거더 <small>계산값 — 지간마다 곧은 단순보</small>', '<div data-out="gsum"></div>') + col('받침표 <small>하부로 넘길 값</small>', '<div data-out="bear"></div>') + '</div>';
+      return '<div class="bb-cols">' + col('단면 타입 <small>I형 · T형(상부 플랜지를 넓힌 것). 치수 mm — 예시값이며 표준도 값이 아니다</small>', grid('sections'), 'in') + col('단면 값 <small>계산값</small>', '<div data-out="secrep"></div>') + '</div>';
     } },
     deck: { title: '바닥판 · 부대시설', sub: 'Deck · barriers — 선형을 따라간다. 계획고는 포장 윗면(중심선)', fig: 'xsec', form: function () {
       return card('바닥판', field('deck', 'slab', '슬래브 두께', 'mm') + field('deck', 'haunch', '거더 위 헌치', 'mm', '슬래브 밑면 ~ 거더 윗면 (거더 끝에서)') + field('deck', 'pave', '포장 두께', 'mm')) +
@@ -264,7 +308,8 @@
   //  그림은 그림 칸의 실제 크기(W × H px)에 맞춰 그린다. 점 · 값은 모두 서버가 준 것이다.
   //  확대 · 이동 : 휠 = 확대(커서 자리 기준) · 끌기 = 옮기기 · Reset / 두 번 누르기 = 처음으로. 글자 크기는 그대로 두고 그림만 다시 그린다.
   var ELCOL = { L: '#e2c9a0', S: '#fbbf24', C: '#38bdf8' }, FZ = {};
-  function figKey() { return editing ? editing + (editing === 'align' ? ':' + atab : '') : ''; }
+  function tabOf(id) { return id === 'align' ? atab : (id === 'girder' ? gtab : ''); }
+  function figKey() { return editing ? editing + ':' + tabOf(editing) : ''; }
   function zv() { return FZ[figKey()] || { z: 1, tx: 0, ty: 0 }; }
   function zmap(W, H) { var v = zv(); return { z: v.z, X: function (x) { return (x - W / 2) * v.z + W / 2 + v.tx; }, Y: function (y) { return (y - H / 2) * v.z + H / 2 + v.ty; } }; }
   function nice(span, n) { var raw = Math.max(span, 1e-9) / Math.max(1, n), p = Math.pow(10, Math.floor(Math.log(raw) / Math.LN10)), m = raw / p; return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p; }
@@ -389,20 +434,39 @@
       c.sup.forEach(function (p) { h += '<tr><td><b>' + p.name + '</b></td><td>' + staTxt(p.sta) + '</td><td>' + pc(p.el, 3) + '</td><td>' + pc(p.er, 3) + '</td></tr>'; });
       return h + '</table><div class="bb-sum">값 = 중심에서 바깥으로 갈 때의 기울기 (오르면 +, 내리면 −). 표 사이는 곧게 잇고, 표 밖은 끝 값을 그대로 쓴다.</div>';
     },
-    secval: function (c) { var s = c.sec; return '<div class="bb-sum">단면적 <b>' + f3(s.A) + ' m²</b> · 도심 높이(밑면에서) ' + f3(s.yc) + ' m · 단위 무게(24.5 kN/m³) ' + f1(s.A * 24.5) + ' kN/m</div>'; },
+    secrep: function (c) {
+      var h = '<table class="bb-t"><tr><th>단면 타입</th><th>H (mm)</th><th>단면적 (m²)</th><th>도심 높이 (m)</th><th>단위 무게 (kN/m)</th></tr>';
+      c.types.sec.forEach(function (q) { var s = c.polys[q.i]; h += '<tr><td><b>' + esc(q.name) + '</b></td><td>' + Math.round(s.H * 1000) + '</td><td>' + f3(s.A) + '</td><td>' + f3(s.yc) + '</td><td>' + f1(s.A * 24.5) + '</td></tr>'; });
+      return h + '</table><div class="bb-sum">도심 높이 = 밑면에서 · 단위 무게 = 24.5 kN/m³ 로. 그림은 커서가 있는 줄의 단면이다.</div>';
+    },
+    segrep: function (c) {
+      var h = '<table class="bb-t"><tr><th>세그먼트</th><th>단면 타입</th><th>시작 H · Tw (mm)</th><th>시작 A (m²)</th><th>끝 H · Tw (mm)</th><th>끝 A (m²)</th></tr>', mm = function (v) { return Math.round(v * 1000); };
+      c.types.seg.forEach(function (q) { var a = c.polys[q.i0], b = c.polys[q.i1]; h += '<tr><td><b>' + esc(q.name) + '</b></td><td>' + esc(q.sec) + '</td><td>' + mm(a.H) + ' · ' + mm(a.Tw) + '</td><td>' + f3(a.A) + '</td><td>' + (q.i0 === q.i1 ? '같음' : mm(b.H) + ' · ' + mm(b.Tw)) + '</td><td>' + (q.i0 === q.i1 ? '-' : f3(b.A)) + '</td></tr>'; });
+      return h + '</table><div class="bb-sum">이름이 비었거나 겹친 줄은 쓰지 않는다. 없는 단면 타입을 부르면 첫 단면으로 둔다.</div>';
+    },
+    gtrep: function (c) {
+      var g = gtNow(c); if (!g) return '<div class="bb-sum" style="margin-top:0">이름을 넣으면 계산값이 나온다.</div>';
+      var h = '<table class="bb-t"><tr><th>#</th><th>세그먼트</th><th>시작 (m)</th><th>끝 (m)</th><th>길이 (m)</th><th>Tw (mm)</th></tr>', mm = function (v) { return Math.round(v * 1000); };
+      g.parts.forEach(function (q, i) { h += '<tr><td>' + (i + 1) + '</td><td><b>' + esc(q[4]) + '</b></td><td>' + f3(q[0]) + '</td><td>' + f3(q[1]) + '</td><td>' + f3(q[1] - q[0]) + '</td><td>' + mm(c.polys[q[2]].Tw) + (q[2] !== q[3] ? ' → ' + mm(c.polys[q[3]].Tw) : '') + '</td></tr>'; });
+      return h + '</table><div class="bb-sum">거더 길이 <b>' + f3(g.L) + ' m</b> 에 깔았다' + (g.used ? ' · <b>지금 배치에 쓰는 타입</b>' : ' · 배치에는 쓰지 않는 타입 (「배치」 탭에서 고른다)') + (g.fit ? ' · 적은 길이의 합이 거더 길이와 맞지 않아 비율대로 맞췄다' : '') + '</div>';
+    },
     alignfig: function (c, W, H) {   // 고른 탭의 그림
       return atab === 'prof' ? figProf(c, W, H) : atab === 'super' ? figSuper(c, W, H) : figPlan(c, W, H, atab === 'sup');
     },
-    secfig: function (c, W, H) {
-      var s = c.sec, w = Math.max(s.Bt, s.Bb), Z = zmap(W, H), K = Math.min((W - 260) / w, (H - 100) / s.H), X = function (x) { return Z.X(W / 2 + x * K); }, Y = function (y) { return Z.Y((H - s.H * K) / 2 - y * K); };
-      var d = s.poly.map(function (p) { return [X(p[0]), Y(p[1])]; });
-      var dim = function (x1, y1, x2, y2, t, dx, dy, anc) { return sL(x1, y1, x2, y2, DIM, 1) + sT((x1 + x2) / 2 + (dx || 0), (y1 + y2) / 2 + (dy || 0), t, { s: 12, a: anc || 'middle' }); };
-      var mmv = function (v) { return Math.round(v * 1000); };
-      return svg(W, H, sP(d, INK, 1.6, null, FILL) +
-        dim(X(-s.Bt / 2), Y(0) - 14, X(s.Bt / 2), Y(0) - 14, mmv(s.Bt), 0, -6) + dim(X(-s.Bb / 2), Y(-s.H) + 16, X(s.Bb / 2), Y(-s.H) + 16, mmv(s.Bb), 0, 16) +
-        dim(X(w / 2) + 26, Y(0), X(w / 2) + 26, Y(-s.H), 'H ' + mmv(s.H), 8, 4, 'start') + dim(X(-w / 2) - 22, Y(0), X(-w / 2) - 22, Y(-s.Tt), mmv(s.Tt), -6, 4, 'end') + dim(X(-w / 2) - 22, Y(-(s.H - s.Tb)), X(-w / 2) - 22, Y(-s.H), mmv(s.Tb), -6, 4, 'end') +
-        sT(X(s.Tw / 2) + 8, Y(-s.H / 2), 't ' + mmv(s.Tw), { s: 12 }) +
-        '<circle cx="' + X(0).toFixed(1) + '" cy="' + Y(-(s.H - s.yc)).toFixed(1) + '" r="3" fill="' + COL.cl + '"/>' + sT(X(0) - 8, Y(-(s.H - s.yc)) + 4, '도심', { s: 11, c: COL.cl, a: 'end' }));
+    girderfig: function (c, W, H) {   // 고른 탭의 그림
+      if (gtab === 'lay') return OUT.xsec(c, W, H);
+      var Z = zmap(W, H), g = '', find = function (list, nm) { for (var i = 0; i < list.length; i++) if (list[i].name === String(nm)) return list[i]; return null; };
+      if (gtab === 'seg') {   // 시작 단면 · 끝 단면을 나란히
+        var m = model.segments[cur.segments] || model.segments[0], q = find(c.types.seg, m.name) || c.types.seg[0], a = c.polys[q.i0], b = c.polys[q.i1];
+        var K = Math.min((W / 2 - 150) / Math.max(a.Bt, a.Bb, b.Bt, b.Bb), (H - 150) / Math.max(a.H, b.H));
+        g += drawSec(a, W * 0.27, H / 2 + 22, K, Z, true) + drawSec(b, W * 0.73, H / 2 + 22, K, Z, true);
+        g += sT(Z.X(W * 0.27), Z.Y(24), '시작 단면', { s: 12, b: 1, a: 'middle', c: '#f1f5f9' }) + sT(Z.X(W * 0.73), Z.Y(24), q.i0 === q.i1 ? '끝 단면 (시작과 같음)' : '끝 단면', { s: 12, b: 1, a: 'middle', c: '#f1f5f9' });
+        g += sL(Z.X(W * 0.46), Z.Y(H / 2), Z.X(W * 0.54), Z.Y(H / 2), DIM, 1.2) + sP([[Z.X(W * 0.54) - 7, Z.Y(H / 2) - 4], [Z.X(W * 0.54), Z.Y(H / 2)], [Z.X(W * 0.54) - 7, Z.Y(H / 2) + 4]], DIM, 1.2);
+        return svg(W, H, g + sT(14, 20, '세그먼트 ' + esc(q.name) + ' — 단면 타입 ' + esc(q.sec), { c: DIM }));
+      }
+      if (gtab === 'gt') return figGirder(c, W, H);
+      var ms = model.sections[cur.sections] || model.sections[0], qs = find(c.types.sec, ms.name) || c.types.sec[0], s = c.polys[qs.i];
+      return svg(W, H, drawSec(s, W / 2, H / 2, Math.min((W - 300) / Math.max(s.Bt, s.Bb), (H - 100) / s.H), Z, true) + sT(14, 20, '단면 타입 ' + esc(qs.name), { c: DIM }));
     },
     xsec: function (c, W, H) {   // 횡단면 (바닥판 · 포장 · 방호벽 · 거더) — 교량 시점(A1)의 편경사로
       var pr = outlines(c, c.sup[0].el, c.sup[0].er), s = c.sec, Wd = c.W, Z = zmap(W, H), top = Math.max(c.deck.lh, c.deck.rh) + 0.25, bot = c.drop + s.H + Math.abs(pr.cy(Wd / 2)) + 0.45, K = Math.min((W - 60) / Wd, (H - 70) / (top + bot));
@@ -434,6 +498,39 @@
       return h + '</table><div class="bb-sum">콘크리트(포장 빼고) <b>' + f1(con) + ' m³</b></div>';
     }
   };
+  function gtNow(c) { var nm = String((model.girders[gcur] || {}).name), a = c.types.g; for (var i = 0; i < a.length; i++) if (a[i].name === nm) return a[i]; return null; }
+  //  단면 하나를 (cx, cy) 를 가운데로 그린다. K = px / m
+  function drawSec(s, cx, cy, K, Z, dims) {
+    var w = Math.max(s.Bt, s.Bb), X = function (x) { return Z.X(cx + x * K); }, Y = function (y) { return Z.Y(cy - s.H * K / 2 - y * K); }, mmv = function (v) { return Math.round(v * 1000); };
+    var dim = function (x1, y1, x2, y2, t, dx, dy, anc) { return sL(x1, y1, x2, y2, DIM, 1) + sT((x1 + x2) / 2 + (dx || 0), (y1 + y2) / 2 + (dy || 0), t, { s: 12, a: anc || 'middle' }); };
+    var g = sP(s.poly.map(function (p) { return [X(p[0]), Y(p[1])]; }), INK, 1.6, null, FILL);
+    if (dims) g += dim(X(-s.Bt / 2), Y(0) - 14, X(s.Bt / 2), Y(0) - 14, 'Bt ' + mmv(s.Bt), 0, -6) + dim(X(-s.Bb / 2), Y(-s.H) + 16, X(s.Bb / 2), Y(-s.H) + 16, 'Bb ' + mmv(s.Bb), 0, 16) +
+      dim(X(w / 2) + 26, Y(0), X(w / 2) + 26, Y(-s.H), 'H ' + mmv(s.H), 8, 4, 'start') + dim(X(-w / 2) - 22, Y(0), X(-w / 2) - 22, Y(-s.Tt), 'Tt ' + mmv(s.Tt), -6, 4, 'end') + dim(X(-w / 2) - 22, Y(-(s.H - s.Tb)), X(-w / 2) - 22, Y(-s.H), 'Tb ' + mmv(s.Tb), -6, 4, 'end') +
+      sT(X(s.Tw / 2) + 8, Y(-s.H / 2), 'Tw ' + mmv(s.Tw), { s: 12 }) + '<circle cx="' + X(0).toFixed(1) + '" cy="' + Y(-(s.H - s.yc)).toFixed(1) + '" r="3" fill="' + COL.cl + '"/>' + sT(X(0) - 8, Y(-(s.H - s.yc)) + 4, '도심', { s: 11, c: COL.cl, a: 'end' });
+    return g;
+  }
+  //  거더 타입 : 옆에서 본 모습(세그먼트 · 높이)과 위에서 본 복부(두께)
+  function figGirder(c, W, H) {
+    var gt = gtNow(c), Z = zmap(W, H), g = sT(14, 20, '거더 타입 ' + esc((model.girders[gcur] || {}).name) + ' — 위 : 옆에서 본 모습 · 아래 : 위에서 본 복부와 하부 플랜지 (세로를 키워 그림)', { c: DIM });
+    if (!gt) return svg(W, H, g + sT(W / 2, H / 2, '이름을 넣으면 그림이 나온다', { a: 'middle', s: 13 }));
+    var P = c.polys, L = gt.L, Hm = 0, Bm = 0; gt.parts.forEach(function (q) { Hm = Math.max(Hm, P[q[2]].H, P[q[3]].H); Bm = Math.max(Bm, P[q[2]].Bb, P[q[3]].Bb, P[q[2]].Tw, P[q[3]].Tw); });
+    var l = 60, Kx = (W - 2 * l) / L, eh = Math.min(H * 0.34, 150), Ky = eh / Hm, y0 = 62, ph = Math.min(H * 0.16, 56), Kp = ph / Bm, yp = y0 + eh + 64 + ph / 2, mm = function (v) { return Math.round(v * 1000); };
+    var X = function (t) { return Z.X(l + t * Kx); }, Ye = function (h) { return Z.Y(y0 + h * Ky); }, Yp = function (o) { return Z.Y(yp + o * Kp); }, tones = ['rgba(226,201,160,0.26)', 'rgba(56,189,248,0.20)', 'rgba(251,191,36,0.20)', 'rgba(167,139,250,0.22)', 'rgba(52,211,153,0.20)'], tone = {}, nt = 0;
+    gt.parts.forEach(function (q) {
+      var a = P[q[2]], b = P[q[3]], x0 = X(q[0]), x1 = X(q[1]); if (tone[q[4]] == null) tone[q[4]] = tones[nt++ % tones.length];
+      g += sP([[x0, Ye(0)], [x1, Ye(0)], [x1, Ye(b.H)], [x0, Ye(a.H)]], INK, 1.3, null, tone[q[4]]);   // 옆모습
+      g += sL(x0, Ye(a.Tt + a.Ht), x1, Ye(b.Tt + b.Ht), '#64748b', 1, '4 3') + sL(x0, Ye(a.H - a.Tb - a.Hb), x1, Ye(b.H - b.Tb - b.Hb), '#64748b', 1, '4 3');   // 복부의 위 · 아래 끝
+      g += sP([[x0, Yp(-a.Bb / 2)], [x1, Yp(-b.Bb / 2)], [x1, Yp(b.Bb / 2)], [x0, Yp(a.Bb / 2)]], '#64748b', 1, null, 'rgba(100,116,139,0.10)');   // 하부 플랜지
+      g += sP([[x0, Yp(-a.Tw / 2)], [x1, Yp(-b.Tw / 2)], [x1, Yp(b.Tw / 2)], [x0, Yp(a.Tw / 2)]], INK, 1.3, null, tone[q[4]]);   // 복부
+      if (x1 - x0 > 26) g += sT((x0 + x1) / 2, (Ye(0) + Ye(Math.min(a.H, b.H))) / 2 + 4, esc(q[4]), { s: 11.5, b: 1, a: 'middle', c: '#f1f5f9' });
+      var yd = Z.Y(y0 + eh + 18); g += sL(x0, yd, x1, yd, DIM, 1) + sL(x0, yd - 4, x0, yd + 4, DIM, 1) + sL(x1, yd - 4, x1, yd + 4, DIM, 1) + (x1 - x0 > 34 ? sT((x0 + x1) / 2, yd + 14, f3(q[1] - q[0]), { s: 10.5, a: 'middle' }) : '');
+      if (x1 - x0 > 60 || q[2] !== q[3]) g += sT(x0 + 3, Yp(-a.Tw / 2) - 5, String(mm(a.Tw)), { s: 10, c: DIM });
+    });
+    var last = gt.parts[gt.parts.length - 1], e = P[last[3]]; g += sT(X(L) - 3, Yp(-e.Tw / 2) - 5, String(mm(e.Tw)), { s: 10, c: DIM, a: 'end' });
+    g += sL(X(0), Yp(0), X(L), Yp(0), COL.cl, 1, '6 4') + sT(X(0) - 8, Ye(Hm / 2) + 4, 'H ' + mm(P[gt.parts[0][2]].H), { s: 10.5, a: 'end' }) + sT(X(0) - 8, Yp(0) + 4, 'Tw', { s: 10.5, a: 'end' });
+    g += sT(X(L / 2), Z.Y(yp + ph / 2 + 30), '거더 길이 ' + f3(L) + ' m' + (gt.fit ? ' — 적은 길이의 합과 달라 비율대로 맞춤' : ''), { a: 'middle', c: DIM });
+    return svg(W, H, g);
+  }
   var FIGBAR = '<div class="bb-figbar"><span>휠 = 확대 · 끌기 = 옮기기</span><button type="button" data-act="figreset" title="처음 크기로 (그림을 두 번 눌러도 된다)">Reset</button></div>';
   function drawFig() {   // 열려 있는 창의 그림만 다시 그린다 (확대 · 이동 때마다)
     var fig = el('bbFig'); if (!editing || !fig) return;
@@ -448,11 +545,12 @@
       drawFig();   // 계산표를 채운 다음에 — 그림 칸 크기가 그때 정해진다
     }
   }
-  function openEdit(id) {
+  function openEdit(id, tab) {
     var E = EDIT[id], pv = el('bbPv'); if (!E || !pv) return;
+    if (tab) { if (id === 'girder') gtab = tab; else if (id === 'align') atab = tab; } ensure();
     editing = id; el('bbPvTitle').textContent = E.title; el('bbPvSub').textContent = E.sub;
     var win = pv.querySelector('.bb-win'), tabs = el('bbTabs'); win.classList.toggle('stack', !!E.stack);
-    tabs.innerHTML = E.tabs ? E.tabs.map(function (t) { return '<button type="button" data-atab="' + t[0] + '"' + (atab === t[0] ? ' class="on"' : '') + '>' + t[1] + '</button>'; }).join('') : '';
+    tabs.innerHTML = E.tabs ? E.tabs.map(function (t) { return '<button type="button" data-atab="' + t[0] + '"' + (tabOf(id) === t[0] ? ' class="on"' : '') + '>' + t[1] + '</button>'; }).join('') : '';
     el('bbForm').innerHTML = E.form(); el('bbForm').scrollTop = 0; el('bbFig').innerHTML = '';
     pv.style.display = 'flex'; refresh();
     var first = el('bbForm').querySelector('input[type=text]:not([disabled])'); if (first) { try { first.focus(); first.select(); } catch (e) {} }
@@ -462,24 +560,30 @@
   function onInput(ev) {
     var t = ev.target; if (!t || !t.getAttribute) return;
     if (t.hasAttribute('data-layer')) { layers[t.getAttribute('data-layer')] = !!t.checked; draw3d(false); return; }
-    var g = t.getAttribute('data-g'), k = t.getAttribute('data-k'), arr = t.getAttribute('data-arr'); if (!g || !k || !model[g]) return;
-    if (arr) { var rw = model.align[arr] && model.align[arr][+t.getAttribute('data-i')]; if (!rw) return; rw[k] = t.value; save(); ask(arr === 'ips'); return; }   // 표의 한 칸
+    if (t.hasAttribute('data-gname')) { var gg = model.girders[gcur], og = gg.name; gg.name = t.value; if (String(model.girder.type) === String(og)) model.girder.type = t.value; save(); ask(false); return; }   // 거더 타입의 이름
+    var g = t.getAttribute('data-g'), k = t.getAttribute('data-k'), arr = t.getAttribute('data-arr'); if (!k) return;
+    if (arr) {   // 표의 한 칸
+      var rows = rowsOf(arr), rw = rows && rows[+t.getAttribute('data-i')]; if (!rw) return; var old = rw[k]; rw[k] = t.value;
+      if (k === 'name' && (arr === 'sections' || arr === 'segments')) rename(arr, old, t.value);
+      save(); ask(arr === 'ips'); return;
+    }
+    if (!g || !model[g]) return;
     model[g][k] = t.value;
-    if (g === 'section' && k === 'preset') { var p = PRESETS[t.value]; if (p) { Object.keys(p).forEach(function (q) { model.section[q] = p[q]; }); el('bbForm').innerHTML = EDIT.section.form(); } }
-    else if (g === 'section') { model.section.preset = '직접 입력'; var ps = root.querySelector('[data-g="section"][data-k="preset"]'); if (ps) ps.value = '직접 입력'; }
     save(); ask(g === 'align');   // 교량 크기가 바뀌면 화면에 다시 맞춘다
   }
   function act(name) {
     if (name === 'reset' || name === 'example') {
       var src = name === 'reset' ? DEF : EXAMPLE; GROUPS.forEach(function (g) { Object.keys(DEF[g]).forEach(function (k) { model[g][k] = copy(src[g][k] != null ? src[g][k] : DEF[g][k]); }); });
-      model.section.preset = name === 'reset' ? DEF.section.preset : 'I 2400'; model.name = src.name; var nm = el('bbName'); if (nm) nm.value = model.name;
+      TOPS.forEach(function (k) { model[k] = copy(src[k]); }); gcur = 0; cur = { sections: 0, segments: 0 }; model.name = src.name; var nm = el('bbName'); if (nm) nm.value = model.name;
       save(); FZ = {}; if (editing) openEdit(editing); ask(true, true);
     } else if (name === 'fit') { draw3d(true); }
     else if (name === 'figreset') { delete FZ[figKey()]; drawFig(); }
-    else if (name.indexOf('atab:') === 0) { atab = name.slice(5); openEdit('align'); }
+    else if (name.indexOf('atab:') === 0) { openEdit(editing, name.slice(5)); }
+    else if (name === 'gtadd') { var nn = 2, hasG = function (nm) { return model.girders.some(function (q) { return String(q.name) === nm; }); }; while (hasG('G' + nn)) nn++; model.girders.push({ name: 'G' + nn, parts: copy(model.girders[gcur].parts) }); gcur = model.girders.length - 1; regrid(); }
+    else if (name === 'gtdel') { if (model.girders.length > 1) { var del = model.girders.splice(gcur, 1)[0]; gcur = Math.max(0, gcur - 1); if (String(model.girder.type) === String(del.name)) model.girder.type = model.girders[gcur].name; regrid(); } }
     else if (name.indexOf('rowadd:') === 0 || name.indexOf('rowdel:') === 0) {
-      var q = name.split(':'), rows = model.align[q[1]], i = +q[2]; if (!rows) return;
-      if (q[0] === 'rowadd') { rows.splice(i + 1, 0, blankRow(q[1])); regrid([q[1], i + 1, ALIGN_ARR[q[1]][0]]); }
+      var q = name.split(':'), rows = rowsOf(q[1]), i = +q[2]; if (!rows) return;
+      if (q[0] === 'rowadd') { rows.splice(i + 1, 0, blankRow(q[1], rows[i])); if (cur[q[1]] != null) cur[q[1]] = i + 1; regrid([q[1], i + 1, ALIGN_ARR[q[1]][0]]); }
       else if (rows.length > GRID[q[1]].min) { rows.splice(i, 1); regrid(); }
     } else if (name.indexOf('supcopy:') === 0) {   // 편경사 : 반대쪽과 같게 · 대칭으로 (ALine 의 「우측과 동일 · 대칭」)
       var u = name.split(':'), from = u[1] === 'sl' ? 'sr' : 'sl';
@@ -590,7 +694,10 @@
     if (layers.barrier) ['bl', 'br'].forEach(function (k) { if (prs[0][k]) add(loft(along(k), frames), COL.barrier, !c.curved); });
     if (layers.girder) c.girders.forEach(function (gd) {
       var hx = Math.sqrt(gd.d[0] * gd.d[0] + gd.d[2] * gd.d[2]) || 1, x = [-gd.d[2] / hx, 0, gd.d[0] / hx];
-      add(loft(c.sec.poly, [{ o: gd.a, x: x, y: [0, 1, 0] }, { o: gd.b, x: x, y: [0, 1, 0] }]), COL.girder, true);
+      gd.parts.forEach(function (q) {   // 세그먼트마다 : 시작 단면 → 끝 단면
+        var at = function (t) { return { o: [gd.a[0] + gd.d[0] * t, gd.a[1] + gd.d[1] * t, gd.a[2] + gd.d[2] * t], x: x, y: [0, 1, 0] }; }, p0 = c.polys[q[2]].poly, p1 = c.polys[q[3]].poly;
+        add(loft(function (f) { return f ? p1 : p0; }, [at(q[0]), at(q[1])]), COL.girder, true);
+      });
     });
     if (layers.xbeam) {   // 가로보 : 받침 위 + 지간 안 — 이웃한 두 거더의 복부 사이 (복부 높이만큼)
       var s = c.sec, top = -(s.Tt + s.Ht), bot = -(s.H - s.Tb - s.Hb), rect = [[-c.xthk / 2, bot], [c.xthk / 2, bot], [c.xthk / 2, top], [-c.xthk / 2, top]];
@@ -670,7 +777,7 @@
     '.bb-col h3{font-size:12.5px;margin:0 0 7px;color:#334155;display:flex;align-items:center;gap:6px;flex-wrap:wrap}.bb-col h3 small{font-weight:400;color:#94a3b8}' +
     '.bb-g{border-collapse:collapse;font-size:12px}.bb-g th{background:#f1f5f9;padding:5px 8px;font-weight:600;color:#475569;white-space:nowrap;text-align:center;border:1px solid var(--hair)}.bb-g th.op,.bb-g td.op{border:0;background:none}' +
     '.bb-g td{border:1px solid var(--hair);padding:0}.bb-g td.nm{padding:0 9px;font-weight:600;color:#0f172a;background:#f8fafc;white-space:nowrap;text-align:center}' +
-    '.bb-g input{border:0;width:108px;padding:5px 8px;font:inherit;font-size:12.5px;text-align:right;background:#fff;font-variant-numeric:tabular-nums;display:block}.bb-g input:focus{outline:2px solid #93c5fd;outline-offset:-2px}.bb-g input:disabled{background:#f1f5f9}' +
+    '.bb-g input{border:0;width:108px;padding:5px 8px;font:inherit;font-size:12.5px;text-align:right;background:#fff;font-variant-numeric:tabular-nums;display:block}.bb-g input:focus{outline:2px solid #93c5fd;outline-offset:-2px}.bb-g input:disabled{background:#f1f5f9}.bb-g input.l{text-align:left;width:92px}.bb-g input.l.w{width:230px}.bb-g select{border:0;padding:4px 6px;font:inherit;font-size:12.5px;background:#fff;min-width:96px;display:block;width:100%}.bb-g select:focus{outline:2px solid #93c5fd;outline-offset:-2px}.bb-g[data-grid=sections] input{width:86px}.bb-mini:disabled{opacity:.4;cursor:default}' +
     '.bb-g td.op{white-space:nowrap;padding:0 0 0 5px}.bb-g td.op button{font:inherit;font-size:13px;line-height:1;border:1px solid var(--line);background:#fff;border-radius:5px;width:22px;height:22px;cursor:pointer;margin-right:3px;color:#334155;padding:0}.bb-g td.op button:hover{background:#eff6ff}.bb-g td.op button:disabled{opacity:.35;cursor:default}' +
     '.bb-mini{font:inherit;font-size:11px;font-weight:500;border:1px solid var(--line);background:#fff;border-radius:5px;padding:2px 8px;cursor:pointer;color:#334155}.bb-mini:hover{background:#eff6ff}' +
     '@media (max-width:900px){.bb-body{flex-direction:column}.bb-side{width:100%;min-width:0}.bb-view{width:100%;flex:0 0 auto}.bb-win-body{flex-direction:column;overflow-y:auto}.bb-fig{flex:0 0 auto;min-height:260px}.bb-form{max-width:none;overflow:visible}}';
@@ -695,23 +802,26 @@
         else if (b.hasAttribute('data-rowdel')) act('rowdel:' + b.getAttribute('data-rowdel'));
         else if (b.hasAttribute('data-supcopy')) act('supcopy:' + b.getAttribute('data-supcopy'));
         else if (b.hasAttribute('data-fold')) { var k = b.getAttribute('data-fold'); folds[k] = !folds[k]; renderSide(); }
-        else if (b.hasAttribute('data-edit')) openEdit(b.getAttribute('data-edit'));
+        else if (b.hasAttribute('data-edit')) { var ed = b.getAttribute('data-edit').split(':'); openEdit(ed[0], ed[1]); }
       });
       root.addEventListener('input', function (ev) { if (ev.target && ev.target.id === 'bbName') { model.name = ev.target.value; save(); renderSide(); } else if (ev.target && ev.target.tagName === 'INPUT' && ev.target.type === 'text') onInput(ev); });
       root.addEventListener('change', function (ev) {
         var t = ev.target; if (!t) return;
         if (t.id === 'bbFile') { var f = t.files && t.files[0]; if (!f) return; var rd = new FileReader(); rd.onload = function () { try { if (take(JSON.parse(String(rd.result)))) { var nm = el('bbName'); if (nm) nm.value = model.name; save(); FZ = {}; if (editing) openEdit(editing); ask(true, true); } } catch (e) { /* 읽을 수 없는 파일은 그대로 둔다 */ } }; rd.readAsText(f); return; }
+        if (t.hasAttribute && t.hasAttribute('data-gsel')) { gcur = t.selectedIndex; regrid(); return; }   // 고칠 거더 타입
         if (t.tagName === 'SELECT' || t.type === 'checkbox') onInput(ev);
       });
       root.addEventListener('keydown', function (ev) {
         if (ev.key === 'Escape' && editing) { closeEdit(); return; }
         var t = ev.target;
         if (ev.key === 'Enter' && t && t.getAttribute && t.getAttribute('data-arr')) {   // 표 : Enter = 아래 칸, 마지막 줄이면 줄을 하나 붙인다
-          ev.preventDefault(); var arr = t.getAttribute('data-arr'), i = +t.getAttribute('data-i'), k = t.getAttribute('data-k'), rows = model.align[arr];
-          if (i + 1 >= rows.length) { rows.push(blankRow(arr)); regrid([arr, i + 1, ALIGN_ARR[arr][0]]); }
+          ev.preventDefault(); var arr = t.getAttribute('data-arr'), i = +t.getAttribute('data-i'), k = t.getAttribute('data-k'), rows = rowsOf(arr);
+          if (i + 1 >= rows.length) { rows.push(blankRow(arr, rows[i])); regrid([arr, i + 1, ALIGN_ARR[arr][0]]); }
           else { var nx = el('bbForm').querySelector('[data-arr="' + arr + '"][data-i="' + (i + 1) + '"][data-k="' + k + '"]'); if (nx && !nx.disabled) { nx.focus(); nx.select(); } }
         }
       });
+      //  표의 어느 줄에 있는가 — 단면 · 세그먼트 그림은 그 줄을 보여 준다
+      root.addEventListener('focusin', function (ev) { var t = ev.target, a = t && t.getAttribute ? t.getAttribute('data-arr') : null; if (a && cur[a] != null) { var i = +t.getAttribute('data-i'); if (cur[a] !== i) { cur[a] = i; drawFig(); } } });
       root.addEventListener('paste', function (ev) {
         var t = ev.target; if (!t || !t.getAttribute || !t.getAttribute('data-arr')) return;
         var tx = (ev.clipboardData || window.clipboardData).getData('text'); if (!/[\t\n]/.test(String(tx).replace(/[\r\n]+$/, ''))) return;   // 한 칸짜리는 보통 붙여 넣기 그대로

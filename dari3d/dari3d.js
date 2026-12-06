@@ -9,7 +9,8 @@
  *  범위 : 우선 상부까지만 — 선형 → 단면 → 거더 배치 → 바닥판 · 부대시설.  (하부 = PIER, 철근 = REBAR 화면에서 따로)
  *  첫 형식 : PSC 빔교 (I형 거더 여러 개 + 슬래브). 거더는 지간마다 곧은 단순보, 바닥판은 선형을 따라간다.
  *
- *  이 파일은 공개(화면)다. 계산 엔진은 여기 없다 — 들어 있는 것은 그리기용 기하와 개략 수량뿐.
+ *  이 파일은 공개(화면)다. **계산은 여기 없다** — 선형 · 거더 배치 · 받침 · 수량은 모두 서버(비공개 엔진)가 하고,
+ *  이 파일은 모델을 보내고 돌아온 숫자 · 점들을 그리기만 한다 (2026-12-06, 사용자 「선형 계산도 다 서버로」).
  *  들머리 : window.DARI3D.mount(rootId)   ·   모델 : window.DARI3D.model
  *  좌표(3D) : x = 진행 방향 · y = 위 · z = 오른쪽(+) / 왼쪽(−).  단위 m.  단면 · 두께 입력은 mm.
  */
@@ -93,171 +94,39 @@
   }
   function load() { try { var s = window.localStorage.getItem(STORE_KEY) || window.localStorage.getItem(OLD_KEYS[0]) || window.localStorage.getItem(OLD_KEYS[1]); if (s) take(JSON.parse(s)); } catch (e) { /* 깨진 저장값은 버린다 */ } }
 
-  // ── 선형 (ALine 방식 — 사용자 2026-12-06) ─────────────────────────────────
-  //  평면 : BP · IP… · EP 좌표와 IP 마다 반경 R · 크로소이드 A1(들어가는 쪽) · A2(나가는 쪽).
-  //         요소(직선 · 크로소이드 · 원)를 차례로 잇는다. 요소 안에서 곡률은 길이를 따라 곧게 변한다(k0 → k1) — 세 가지가 한 식이다.
-  //  종단 : VIP 마다 Station · ELEV. · 곡선길이 (BVC · EVC 는 계산한다).
-  //  편경사 : 왼쪽 · 오른쪽 따로, Station 마다 값(%). 중심에서 바깥으로 갈 때 오르면 +, 내리면 −. 사이는 곧게 잇는다.
-  //  넣은 값이 서로 안 맞아도(겹치는 곡선 · 빈 칸 · 선형 밖의 교량) 멈추지 않는다 — 읽히는 값만 써서 이어 그린다.
-  function hyp(a, b) { return Math.sqrt(a * a + b * b); }
-  function wrapPi(a) { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; }
-  function elAt(e, t) {   // 요소 e 의 시작에서 t 만큼 간 점 (E 동 · N 북 · h 방향각(동에서 왼쪽으로) · k 곡률)
-    var dk = e.k1 - e.k0, hh = e.h + e.k0 * t + (e.L > 0 ? dk * t * t / (2 * e.L) : 0), k = e.k0 + (e.L > 0 ? dk * t / e.L : 0), E, N;
-    if (Math.abs(dk) < 1e-15) {
-      if (Math.abs(e.k0) < 1e-12) { E = e.E + Math.cos(e.h) * t; N = e.N + Math.sin(e.h) * t; }
-      else { E = e.E + (Math.sin(hh) - Math.sin(e.h)) / e.k0; N = e.N - (Math.cos(hh) - Math.cos(e.h)) / e.k0; }
-    } else {   // 크로소이드 — 심프슨 적분
-      var n = 24, st = t / n, sx = 0, sy = 0, i, w, a;
-      for (i = 0; i <= n; i++) { a = i * st; w = (i === 0 || i === n) ? 1 : (i % 2 ? 4 : 2); a = e.h + e.k0 * a + dk * a * a / (2 * e.L); sx += w * Math.cos(a); sy += w * Math.sin(a); }
-      E = e.E + sx * st / 3; N = e.N + sy * st / 3;
-    }
-    return { E: E, N: N, h: hh, k: k };
-  }
-  function spiralPK(R, L) {   // 크로소이드 끝의 이정량 p · 접선 쪽 옮김 k
-    if (!(L > 0)) return { p: 0, k: 0 };
-    var q = elAt({ E: 0, N: 0, h: 0, k0: 0, k1: 1 / R, L: L }, L), th = L / (2 * R);
-    return { p: q.N - R * (1 - Math.cos(th)), k: q.E - R * Math.sin(th) };
-  }
-  function buildPlan(a) {
-    var en = a.axis === 'EN', P = [];
-    (a.ips || []).forEach(function (r) {
-      var x = num(r.x, NaN), y = num(r.y, NaN); if (!isFinite(x) || !isFinite(y)) return;
-      var p = { E: en ? x : y, N: en ? y : x, R: Math.abs(num(r.R, 0)), A1: Math.abs(num(r.A1, 0)), A2: Math.abs(num(r.A2, 0)) }, q = P[P.length - 1];
-      if (!q || hyp(p.E - q.E, p.N - q.N) > 1e-6) P.push(p);
-    });
-    if (P.length < 2) P = [{ E: 0, N: 0, R: 0, A1: 0, A2: 0 }, { E: 100, N: 0, R: 0, A1: 0, A2: 0 }];   // 좌표가 모자라면 곧은 100 m 로 둔다
-    P.forEach(function (p, i) { p.name = i === 0 ? 'BP' : (i === P.length - 1 ? 'EP' : 'IP' + i); });
-    var els = [], rep = [], cE = P[0].E, cN = P[0].N, s = 0, h = Math.atan2(P[1].N - P[0].N, P[1].E - P[0].E);
-    var push = function (type, L, k0, k1) {
-      if (!(L > 1e-9)) return;
-      var e = { type: type, s0: s, L: L, E: cE, N: cN, h: h, k0: k0, k1: k1 }, q = elAt(e, L);
-      els.push(e); cE = q.E; cN = q.N; h = q.h; s += L;
-    };
-    for (var i = 1; i < P.length; i++) {
-      var din = Math.atan2(P[i].N - P[i - 1].N, P[i].E - P[i - 1].E), cd = Math.cos(din), sd = Math.sin(din);
-      if (i === P.length - 1) { push('L', (P[i].E - cE) * cd + (P[i].N - cN) * sd, 0, 0); break; }
-      var D = wrapPi(Math.atan2(P[i + 1].N - P[i].N, P[i + 1].E - P[i].E) - din), sg = D < 0 ? -1 : 1, aD = Math.abs(D), R = P[i].R;
-      var inf = { name: P[i].name, D: D, R: R, L1: 0, L2: 0, Lc: 0, T1: 0, T2: 0 };
-      if (R > 0 && aD > 1e-7 && aD < Math.PI - 0.02) {
-        var L1 = P[i].A1 * P[i].A1 / R, L2 = P[i].A2 * P[i].A2 / R, t1 = L1 / (2 * R), t2 = L2 / (2 * R);
-        if (t1 + t2 > aD) { var f = aD / (t1 + t2); L1 *= f; L2 *= f; t1 *= f; t2 *= f; inf.cut = true; }   // 크로소이드가 교각보다 길면 줄여서 넣는다
-        var c1 = spiralPK(R, L1), c2 = spiralPK(R, L2), sn = Math.sin(aD), cs = Math.cos(aD);
-        inf.T1 = c1.k + ((R + c2.p) - (R + c1.p) * cs) / sn; inf.T2 = c2.k + ((R + c1.p) - (R + c2.p) * cs) / sn;
-        inf.L1 = L1; inf.L2 = L2; inf.Lc = R * (aD - t1 - t2);
-        var lead = (P[i].E - inf.T1 * cd - cE) * cd + (P[i].N - inf.T1 * sd - cN) * sd;
-        if (lead < -1e-6) inf.over = true;   // 앞 곡선과 겹친다 — 직선 없이 바로 잇는다
-        push('L', lead, 0, 0);
-        inf.TS = s; push('S', L1, 0, sg / R); inf.SC = s; push('C', inf.Lc, sg / R, sg / R); inf.CS = s; push('S', L2, sg / R, 0); inf.ST = s;
-        if (inf.Lc <= 1e-9 && L1 <= 1e-9 && L2 <= 1e-9) h += D;
-      } else {   // 반경이 없으면 꺾인 채로 둔다
-        push('L', (P[i].E - cE) * cd + (P[i].N - cN) * sd, 0, 0); inf.TS = inf.SC = inf.CS = inf.ST = s; h += D;
-      }
-      rep.push(inf);
-    }
-    if (!els.length) push('L', 1, 0, 0);
-    var len = s, eE = cE, eN = cN, eh = h;
-    var at = function (sv) {
-      var f = els[0];
-      if (sv <= 0) return { E: f.E + Math.cos(f.h) * sv, N: f.N + Math.sin(f.h) * sv, h: f.h, k: 0 };
-      if (sv >= len) return { E: eE + Math.cos(eh) * (sv - len), N: eN + Math.sin(eh) * (sv - len), h: eh, k: 0 };
-      var lo = 0, hi = els.length - 1; while (lo < hi) { var m = (lo + hi + 1) >> 1; if (els[m].s0 <= sv) lo = m; else hi = m - 1; }
-      return elAt(els[lo], Math.min(sv - els[lo].s0, els[lo].L));
-    };
-    return { P: P, els: els, rep: rep, len: len, at: at };
-  }
-  function buildProf(a) {
-    var V = [], seen = {};
-    (a.vips || []).forEach(function (r) { var s = num(r.sta, NaN), y = num(r.el, NaN); if (isFinite(s) && isFinite(y) && !seen[s]) { seen[s] = 1; V.push({ s: s, y: y, L: Math.abs(num(r.L, 0)) }); } });
-    V.sort(function (p, q) { return p.s - q.s; });
-    var n = V.length, g = [], i;
-    for (i = 0; i + 1 < n; i++) g.push((V[i + 1].y - V[i].y) / (V[i + 1].s - V[i].s));
-    for (i = 0; i < n; i++) { var v = V[i]; v.name = 'VIP' + (i + 1); v.g1 = i > 0 ? g[i - 1] : null; v.g2 = i < n - 1 ? g[i] : null; if (i === 0 || i === n - 1) v.L = 0; v.bvc = v.s - v.L / 2; v.evc = v.s + v.L / 2; }
-    var at = function (S) {
-      if (!n) return { y: 0, g: 0 };
-      if (n === 1) return { y: V[0].y, g: 0 };
-      for (var i = 1; i < n - 1; i++) { var v = V[i]; if (v.L > 0 && S > v.bvc && S < v.evc) { var x = S - v.bvc, r = (v.g2 - v.g1) / v.L; return { y: v.y - v.g1 * v.L / 2 + v.g1 * x + r * x * x / 2, g: v.g1 + r * x }; } }
-      var j = 0; while (j < n - 2 && S > V[j + 1].s) j++;
-      return { y: V[j].y + g[j] * (S - V[j].s), g: g[j] };
-    };
-    return { V: V, at: at };
-  }
-  function buildSuper(rows) {
-    var A = [];
-    (rows || []).forEach(function (r) { var s = num(r.sta, NaN), v = num(r.pct, NaN); if (isFinite(s) && isFinite(v)) A.push({ s: s, v: v }); });
-    A.sort(function (p, q) { return p.s - q.s; });
-    var at = function (S) {
-      var n = A.length; if (!n) return 0;
-      if (S <= A[0].s) return A[0].v / 100; if (S >= A[n - 1].s) return A[n - 1].v / 100;
-      var j = 0; while (S > A[j + 1].s) j++;
-      var d = A[j + 1].s - A[j].s; return (d > 0 ? A[j].v + (A[j + 1].v - A[j].v) * (S - A[j].s) / d : A[j + 1].v) / 100;
-    };
-    return { A: A, at: at };
-  }
-  function buildAlign(a) {
-    var pl = buildPlan(a), pf = buildProf(a), sl = buildSuper(a.sl), sr = buildSuper(a.sr), s0 = num(a.sta0, 0);
-    return { sta0: s0, end: s0 + pl.len, plan: pl, prof: pf, sl: sl, sr: sr,
-             at: function (sta) { return pl.at(sta - s0); }, elev: pf.at, sup: function (sta) { return { l: sl.at(sta), r: sr.at(sta) }; } };
-  }
-
-  // ── 기하 (그리기용) ───────────────────────────────────────────────────────
-  //  3D 는 교량 시점(A1)을 원점으로, 거기서의 진행 방향을 +x 로 돌려 놓고 그린다 (측점 · 좌표 표는 넣은 좌표 그대로).
+  // ── 계산은 서버가 한다 ────────────────────────────────────────────────────
+  //  이 파일에는 계산이 없다. 모델을 서버(비공개 엔진)로 보내고, 돌아온 숫자 · 점들을 그리기만 한다.
+  //  치는 동안은 잠깐 모았다가 한 번에 묻고, 늦게 온 옛 답은 버린다. 서버에 못 닿아도 화면은 마지막 답으로 그대로 쓴다.
+  var API = '/rebar_api.php';   // 절대경로 — /dev/ 처럼 하위 경로에서 열려도 루트의 서버 입구로
+  var C = null, askSeq = 0, askTimer = null, askFit = false, askErr = '', askBusy = false;
   function spansOf(txt) { return String(txt).split(/[+,\s]+/).map(function (t) { return num(t, NaN); }).filter(function (v) { return isFinite(v) && v > 0 && v <= 500; }).slice(0, 60); }
-  function calc() {
-    var a = model.align, AL = buildAlign(a), sp = spansOf(a.spans), L = sp.reduce(function (s, v) { return s + v; }, 0), bsta = num(a.bsta, AL.sta0);
-    var W = clamp(num(a.width, 12), 1, 60), O = AL.at(bsta), ch = Math.cos(O.h), sh = Math.sin(O.h), en = a.axis === 'EN';
-    var at = function (s) {   // 교량 시점에서 s(m) : 3D 좌표 · 방향각 th(+x 에서 오른쪽으로 돈 각) · 실제 좌표 E · N · 종단경사 g · 곡률 k
-      var sta = bsta + s, p = AL.at(sta), dE = p.E - O.E, dN = p.N - O.N, v = AL.elev(sta);
-      return { s: s, sta: sta, x: dE * ch + dN * sh, y: v.y, z: dE * sh - dN * ch, th: -(p.h - O.h), E: p.E, N: p.N, X: en ? p.E : p.N, Y: en ? p.N : p.E, g: v.g, k: p.k };
-    };
-    //  노면 높이 차 : 중심에서 o 만큼 옆 (오른쪽 +). 그 측점의 왼쪽 · 오른쪽 편경사를 쓴다
-    var crossY = function (o, s) { var e = AL.sup(bsta + (s || 0)); return o < 0 ? -e.l * o : e.r * o; };
-    var pt = function (s, o, dy) { var p = at(s); return { x: p.x - Math.sin(p.th) * o, y: p.y + crossY(o, s) + (dy || 0), z: p.z + Math.cos(p.th) * o, th: p.th }; };
-    var enAt = function (s, o) { var p = AL.at(bsta + s); return { E: p.E + Math.sin(p.h) * o, N: p.N - Math.cos(p.h) * o }; };   // 실제 좌표에서 중심선 옆 o (오른쪽 +)
-    var sup = [], acc = 0, i;
-    for (i = 0; i <= sp.length; i++) { var p = at(acc); p.name = i === 0 ? 'A1' : (i === sp.length ? 'A2' : 'P' + i); p.rel = acc; var ev = AL.sup(p.sta); p.el = ev.l; p.er = ev.r; sup.push(p); if (i < sp.length) acc += sp[i]; }
-    //  교량 구간이 휘는가(평면 · 종단 · 편경사 어느 것이든) — 휘면 3D 를 촘촘히 나눈다. R = 구간 안에서 가장 작은 반경
-    var kmax = 0, curved = false, q0 = at(0), e0 = AL.sup(bsta);
-    for (i = 0; i <= 40 && L; i++) { var q = at(L * i / 40), eq = AL.sup(q.sta); kmax = Math.max(kmax, Math.abs(q.k)); if (Math.abs(q.th) > 1e-9 || Math.abs(q.g - q0.g) > 1e-9 || Math.abs(eq.l - e0.l) > 1e-9 || Math.abs(eq.r - e0.r) > 1e-9) curved = true; }
-    var R = kmax > 1e-9 ? 1 / kmax : 0, g = q0.g, e = e0.r;
-    //  단면 (mm → m)
-    var S = model.section, mm = function (k, lo, hi) { return clamp(num(S[k], DEF.section[k]), lo, hi) / 1000; };
-    var H = mm('H', 300, 6000), Bt = mm('Bt', 200, 4000), Tt = mm('Tt', 50, 1000), Ht = mm('Ht', 0, 1000), Tw = mm('Tw', 80, 2000), Bb = mm('Bb', 150, 4000), Tb = mm('Tb', 50, 1500), Hb = mm('Hb', 0, 1500);
-    Tw = Math.min(Tw, Bt, Bb); if (Tt + Ht + Tb + Hb > H * 0.95) { var kk = H * 0.95 / (Tt + Ht + Tb + Hb); Tt *= kk; Ht *= kk; Tb *= kk; Hb *= kk; }
-    //  I 단면 외곽 (원점 = 윗면 가운데 · y 아래로 −) — 반시계
-    var poly = [[-Bt / 2, 0], [-Bt / 2, -Tt], [-Tw / 2, -Tt - Ht], [-Tw / 2, -(H - Tb - Hb)], [-Bb / 2, -(H - Tb)], [-Bb / 2, -H], [Bb / 2, -H], [Bb / 2, -(H - Tb)], [Tw / 2, -(H - Tb - Hb)], [Tw / 2, -Tt - Ht], [Bt / 2, -Tt], [Bt / 2, 0]];
-    var A = 0, Sy = 0; for (i = 0; i < poly.length; i++) { var p1 = poly[i], p2 = poly[(i + 1) % poly.length], cr = p1[0] * p2[1] - p2[0] * p1[1]; A += cr / 2; Sy += (p1[1] + p2[1]) * cr / 6; }
-    var sec = { H: H, Bt: Bt, Tt: Tt, Ht: Ht, Tw: Tw, Bb: Bb, Tb: Tb, Hb: Hb, poly: poly, A: Math.abs(A), yc: A ? H + Sy / A : H / 2 };   // yc = 밑면에서 도심까지
-    //  바닥판
-    var D = model.deck, dm = function (k, lo, hi) { return clamp(num(D[k], DEF.deck[k]), lo, hi) / 1000; };
-    var deck = { slab: dm('slab', 100, 1000), haunch: dm('haunch', 0, 500), pave: dm('pave', 0, 300), lw: dm('lw', 0, 3000), lh: dm('lh', 0, 3000), rw: dm('rw', 0, 3000), rh: dm('rh', 0, 3000) };
-    deck.lw = Math.min(deck.lw, W * 0.45); deck.rw = Math.min(deck.rw, W * 0.45);
-    var drop = deck.pave + deck.slab + deck.haunch;   // 노면에서 거더 윗면까지
-    //  거더 배치
-    var G = model.girder, n = Math.round(clamp(num(G.n, 5), 1, 40)), spc = clamp(num(G.spacing, 2.5), 0.3, 20), off = clamp(num(G.offset, 0), -30, 30);
-    var gap = clamp(num(G.gap, 0.05), 0, 2), bo = clamp(num(G.bearing, 0.35), 0, 3), xmid = Math.round(clamp(num(G.xmid, 1), 0, 10)), xthk = clamp(num(G.xthk, 300), 100, 2000) / 1000;
-    var offs = []; for (i = 0; i < n; i++) offs.push(off + (i - (n - 1) / 2) * spc);
-    var girders = [], bearings = [];
-    sp.forEach(function (len, k) {
-      var s0 = sup[k].rel + gap, s1 = sup[k + 1].rel - gap; if (s1 - s0 < 1) return;
-      offs.forEach(function (o, j) {
-        var a0 = pt(s0, o, -drop), b0 = pt(s1, o, -drop), dx = b0.x - a0.x, dy = b0.y - a0.y, dz = b0.z - a0.z, Lg = Math.sqrt(dx * dx + dy * dy + dz * dz);
-        var gd = { span: k, j: j, o: o, a: a0, b: b0, L: Lg, d: [dx / Lg, dy / Lg, dz / Lg] };
-        girders.push(gd);
-        [[0, bo, sup[k], '종점쪽'], [1, Lg - bo, sup[k + 1], '시점쪽']].forEach(function (q) {
-          var t = clamp(q[1], 0, Lg);
-          bearings.push({ sup: q[2].name, side: k === 0 && q[0] === 0 ? '' : (k === sp.length - 1 && q[0] === 1 ? '' : q[3]), g: 'G' + (j + 1), sta: bsta + (q[0] === 0 ? s0 + bo : s1 - bo), o: o,
-                          x: a0.x + gd.d[0] * t, y: a0.y + gd.d[1] * t - H, z: a0.z + gd.d[2] * t });
-        });
-      });
-    });
-    var LgSum = 0; girders.forEach(function (g2) { LgSum += g2.L; });
-    var over = { l: W / 2 + offs[0] - Bt / 2, r: W / 2 - offs[n - 1] - Bt / 2 };   // 바닥판 끝에서 바깥 거더 플랜지 끝까지 (내민 길이)
-    return { AL: AL, bsta: bsta, curved: curved, en: enAt, spans: sp, L: L, R: R, W: W, e: e, g: g, at: at, pt: pt, crossY: crossY, sup: sup, sec: sec, deck: deck, drop: drop, n: n, spc: spc, offs: offs, gap: gap, bo: bo, xmid: xmid, xthk: xthk, girders: girders, bearings: bearings, Lg: LgSum, over: over };
+  function setStat() { var s = el('bbStat'); if (s) { s.textContent = askErr || (askBusy ? '계산 중…' : ''); s.className = 'bb-stat' + (askErr ? ' err' : ''); } }
+  function ask(fitView, now) {
+    askFit = askFit || !!fitView; if (askTimer) clearTimeout(askTimer);
+    askTimer = setTimeout(send, now ? 0 : 160);
   }
-  //  바닥판 쪽 횡단 외곽들 (o = 중심에서 오른쪽 +, h = 노면 기준 높이) — 교량 시점에서 s 인 곳의 편경사를 접어 넣는다.
-  //  어느 측점에서나 꼭짓점 수가 같다(가운데 점을 늘 넣는다) — 그래야 측점마다 다른 외곽을 이어 붙일 수 있다.
-  function profiles(c, s) {
-    var W = c.W, d = c.deck, cy = function (o) { return c.crossY(o, s); }, P = function (o, h) { return [o, cy(o) + h]; };
+  function send() {
+    askTimer = null; var my = ++askSeq, fitNow = askFit; askFit = false; askBusy = true; setStat();
+    var done = function (r, why) {
+      if (my !== askSeq) return;   // 더 새 물음이 나가 있다
+      askBusy = false;
+      if (r && r.ok && r.dari3d) { C = r; askErr = ''; } else askErr = why || (r && r.ok ? '서버가 아직 DARI3D 계산을 받지 않았습니다 — 엔진 pull 이 필요합니다' : (r && r.error) || '서버 답을 읽지 못했습니다');
+      setStat(); paint(fitNow && !askErr);
+    };
+    try {
+      var x = new XMLHttpRequest(); x.open('POST', API, true); x.setRequestHeader('Content-Type', 'application/json'); x.timeout = 30000;
+      x.onload = function () { var r = null; try { r = JSON.parse(x.responseText); } catch (e) {} done(r, r ? '' : '서버 답을 읽지 못했습니다 (HTTP ' + x.status + ')'); };
+      x.onerror = function () { done(null, '서버에 닿지 못했습니다'); }; x.ontimeout = function () { done(null, '서버가 제때 답하지 않았습니다'); };
+      x.send(JSON.stringify({ mode: 'dari3d', model: { align: model.align, section: model.section, girder: model.girder, deck: model.deck } }));
+    } catch (e) { done(null, '서버에 물을 수 없습니다'); }
+  }
+  function paint(fitView) { refresh(); draw3d(fitView); }
+
+  // ── 그리기용 외곽 ─────────────────────────────────────────────────────────
+  //  바닥판 쪽 횡단 외곽들 (o = 중심에서 오른쪽 +, h = 노면 기준 높이). l · r = 그 자리의 왼쪽 · 오른쪽 편경사(서버가 준 값).
+  //  어느 자리에서나 꼭짓점 수가 같다(가운데 점을 늘 넣는다) — 그래야 자리마다 다른 외곽을 이어 붙일 수 있다.
+  function outlines(c, l, r) {
+    var W = c.W, d = c.deck, cy = function (o) { return o < 0 ? -l * o : r * o; }, P = function (o, h) { return [o, cy(o) + h]; };
     var strip = function (o1, o2, top, bot) {   // 노면과 나란한 띠 (가운데에서 꺾인다)
       var t = [P(o1, top)], b = [P(o1, bot)];
       if (o1 < 0 && o2 > 0) { t.push(P(0, top)); b.push(P(0, bot)); }
@@ -269,12 +138,7 @@
                   : [P(o1 - w, base), P(o1, base), [o1, cy(o1) + base + h], [o1 - tw, cy(o1 - w) + base + h]];
     };
     return { slab: strip(-W / 2, W / 2, -d.pave, -d.pave - d.slab), pave: d.pave > 0 ? strip(-W / 2 + d.lw, W / 2 - d.rw, 0, -d.pave) : null,
-             bl: barrier(-W / 2, d.lw, d.lh, true), br: barrier(W / 2, d.rw, d.rh, false) };
-  }
-  function areaOf(p) { var A = 0; for (var i = 0; i < p.length; i++) { var a = p[i], b = p[(i + 1) % p.length]; A += a[0] * b[1] - b[0] * a[1]; } return Math.abs(A) / 2; }
-  function qtyRows(c) {
-    var pr = profiles(c);
-    return [['거더', c.sec.A, c.Lg, 'girder'], ['바닥판', areaOf(pr.slab), c.L, 'slab'], ['포장', pr.pave ? areaOf(pr.pave) : 0, c.L, 'pave'], ['방호벽 (왼쪽)', pr.bl ? areaOf(pr.bl) : 0, c.L, 'barrier'], ['방호벽 (오른쪽)', pr.br ? areaOf(pr.br) : 0, c.L, 'barrier']];
+             bl: barrier(-W / 2, d.lw, d.lh, true), br: barrier(W / 2, d.rw, d.rh, false), cy: cy };
   }
 
   // ── 화면 틀 ───────────────────────────────────────────────────────────────
@@ -287,6 +151,7 @@
       ['ISO', 'TOP', 'SIDE', 'FRONT'].map(function (v) { return '<button type="button" data-view="' + v + '">' + v + '</button>'; }).join('') + '<button type="button" data-act="fit">화면에 맞춤</button></span></span>' +
       '  <i class="sep"></i>' +
       LAYER_NAMES.map(function (l) { return '<label class="chk"><input type="checkbox" data-layer="' + l[0] + '"' + (layers[l[0]] ? ' checked' : '') + '> ' + l[1] + '</label>'; }).join('') +
+      '  <span class="bb-stat" id="bbStat"></span>' +
       '  <input class="bb-name" id="bbName" value="' + esc(model.name) + '" spellcheck="false" title="교량 이름">' +
       '  <button type="button" class="guide ex" data-act="example">Example</button>' +
       '  <input type="file" id="bbFile" accept=".json,application/json" style="display:none">' +
@@ -308,22 +173,23 @@
            '<span class="sname">' + title + '</span>' + (count != null ? '<span class="scount">(' + count + ')</span>' : '') + (hint ? '<span class="shint">— ' + hint + '</span>' : '') + '</td></tr>' + rows + '</table>';
   }
   function row(edit, a, b, c2) { return '<tr' + (edit ? ' class="pick" data-edit="' + edit + '"' : '') + '><td class="bid">' + a + '</td><td class="num">' + (b || '') + '</td><td class="mat">' + (c2 || '') + '</td></tr>'; }
-  function renderSide(c) {
-    var side = el('bbSide'); if (!side) return; c = c || calc();
-    var warn = c.L ? ((c.over.l < 0 || c.over.r < 0) ? '바깥 거더가 바닥판 밖으로 나간다' : '') : '지간 구성을 넣으세요';
-    var h = '<div class="bb-result ' + (warn ? 'warn' : 'ok') + '"><b>' + (warn ? '! 확인' : '✓ Succeed') + '</b> · ' + esc(model.name) + '<br>PSC 빔교 · 지간 ' + c.spans.length + ' · 길이 ' + f2(c.L) + ' m · 거더 ' + c.girders.length + ' · 받침 ' + c.bearings.length + (warn ? '<br>' + warn : '') + '</div>';
-    h += sect('align', '선형', 1, '줄을 눌러 입력', row('align', sw(COL.cl) + '중심선', f2(c.L) + ' m', c.R ? 'R ' + f1(c.R) : '직선') + row('align', '<i class="sw none"></i>종단 · 교폭', pc(c.g, 2) + ' %', '교폭 ' + f2(c.W)) + row('align', '<i class="sw none"></i>선형', 'IP ' + Math.max(0, c.AL.plan.P.length - 2) + ' · VIP ' + c.AL.prof.V.length, staTxt(c.AL.sta0) + ' ~'), 'align');
-    h += sect('sup', '지점', c.sup.length, '', c.sup.map(function (p) { return row('align', sw(p.name.charAt(0) === 'A' ? COL.abut : COL.pier) + p.name, staTxt(p.sta), 'EL ' + f2(p.y)); }).join(''), 'align');
+  function renderSide() {
+    var side = el('bbSide'), c = C; if (!side) return;
+    if (!c) { side.innerHTML = '<div class="bb-result ' + (askErr ? 'warn' : 'ok') + '"><b>' + (askErr ? '! 서버' : '계산 중…') + '</b> · ' + esc(model.name) + '<br>' + esc(askErr || '서버에서 계산해 오는 중입니다') + '</div>'; return; }
+    var warn = c.L ? ((c.over.l < 0 || c.over.r < 0) ? '바깥 거더가 바닥판 밖으로 나간다' : '') : '지간 구성을 넣으세요'; if (askErr) warn = askErr + ' (아래는 마지막으로 받은 값)';
+    var h = '<div class="bb-result ' + (warn ? 'warn' : 'ok') + '"><b>' + (warn ? '! 확인' : '✓ Succeed') + '</b> · ' + esc(model.name) + '<br>PSC 빔교 · 지간 ' + c.spans.length + ' · 길이 ' + f2(c.L) + ' m · 거더 ' + c.girders.length + ' · 받침 ' + c.bearings.length + (warn ? '<br>' + esc(warn) : '') + '</div>';
+    h += sect('align', '선형', 1, '줄을 눌러 입력', row('align', sw(COL.cl) + '중심선', f2(c.L) + ' m', c.R ? 'R ' + f1(c.R) : '직선') + row('align', '<i class="sw none"></i>종단 · 교폭', pc(c.g, 2) + ' %', '교폭 ' + f2(c.W)) + row('align', '<i class="sw none"></i>선형', 'IP ' + c.nIP + ' · VIP ' + c.nVIP, staTxt(c.sta0) + ' ~'), 'align');
+    h += sect('sup', '지점', c.sup.length, '', c.sup.map(function (p) { return row('align', sw(supCol(p)) + p.name, staTxt(p.sta), 'EL ' + f2(p.y)); }).join(''), 'align');
     h += sect('section', '거더 단면', 1, '줄을 눌러 입력', row('section', sw(COL.girder) + esc(model.section.preset), 'H ' + Math.round(c.sec.H * 1000), f3(c.sec.A) + ' m²'), 'section');
     h += sect('girder', '거더 배치', c.girders.length, '줄을 눌러 입력',
-      c.offs.map(function (o, j) { var gs = c.girders.filter(function (g) { return g.j === j; }), Ls = 0; gs.forEach(function (g) { Ls += g.L; }); return row('girder', sw(COL.girder) + 'G' + (j + 1), (o >= 0 ? '+' : '') + f2(o), f2(Ls) + ' m'); }).join('') +
+      c.offs.map(function (o, j) { var Ls = 0; c.girders.forEach(function (g) { if (g.j === j) Ls += g.L; }); return row('girder', sw(COL.girder) + 'G' + (j + 1), (o >= 0 ? '+' : '') + f2(o), f2(Ls) + ' m'); }).join('') +
       row('girder', sw(COL.xbeam) + '가로보', '지간마다 ' + (c.xmid + 2), Math.round(c.xthk * 1000) + ' mm'), 'girder');
     h += sect('bear', '받침', c.bearings.length, '하부로 넘길 값', c.bearings.slice().sort(function (p, q) { return p.sta - q.sta || p.o - q.o; }).map(function (b) { return row('girder', '<i class="sw none"></i>' + b.sup + (b.side ? ' <small>' + b.side.charAt(0) + '</small>' : '') + ' · ' + b.g, staTxt(b.sta), 'EL ' + f3(b.y)); }).join(''), 'girder');
     h += sect('deck', '바닥판 · 부대시설', null, '줄을 눌러 입력',
       row('deck', sw(COL.slab) + '슬래브', Math.round(c.deck.slab * 1000) + ' mm', '헌치 ' + Math.round(c.deck.haunch * 1000)) + row('deck', sw(COL.pave) + '포장', Math.round(c.deck.pave * 1000) + ' mm', '') +
       row('deck', sw(COL.barrier) + '방호벽 (왼쪽)', c.deck.lw ? Math.round(c.deck.lw * 1000) + '×' + Math.round(c.deck.lh * 1000) : '없음', '') + row('deck', sw(COL.barrier) + '방호벽 (오른쪽)', c.deck.rw ? Math.round(c.deck.rw * 1000) + '×' + Math.round(c.deck.rh * 1000) : '없음', ''), 'deck');
-    var con = 0, q = qtyRows(c);
-    h += sect('qty', '개략 수량', null, '단면적 × 길이', q.map(function (r) { var v = r[1] * r[2]; if (r[0] !== '포장') con += v; return row('', sw(COL[r[3]]) + r[0], f2(v) + ' m³', f3(r[1]) + ' m²'); }).join('') + row('', '<i class="sw none"></i><b>콘크리트 합</b>', '<b>' + f1(con) + ' m³</b>', '포장 빼고'));
+    var con = 0;
+    h += sect('qty', '개략 수량', null, '단면적 × 길이', c.qty.map(function (r) { var v = r[1] * r[2]; if (r[0] !== '포장') con += v; return row('', sw(COL[r[3]]) + r[0], f2(v) + ' m³', f3(r[1]) + ' m²'); }).join('') + row('', '<i class="sw none"></i><b>콘크리트 합</b>', '<b>' + f1(con) + ' m³</b>', '포장 빼고'));
     side.innerHTML = h;
   }
 
@@ -349,7 +215,7 @@
   }
   function blankRow(arr) { var o = {}; ALIGN_ARR[arr].forEach(function (k) { o[k] = ''; }); return o; }
   function regrid(focus) {   // 표의 줄 수가 바뀌었다 — 입력 칸을 다시 만들고 그림 · 3D 를 고친다
-    save(); el('bbForm').innerHTML = EDIT.align.form(); draw3d(true, refresh());
+    save(); el('bbForm').innerHTML = EDIT.align.form(); refresh(); ask(true);
     if (focus) { var t = el('bbForm').querySelector('[data-arr="' + focus[0] + '"][data-i="' + focus[1] + '"][data-k="' + focus[2] + '"]'); if (t && !t.disabled) { try { t.focus(); t.select(); } catch (e) {} } }
   }
   function gridPaste(t, text) {   // 엑셀에서 복사한 여러 칸(탭 · 줄바꿈)을 그 칸에서부터 채운다
@@ -394,110 +260,105 @@
   };
   //  그림 (어두운 바탕 — PLATE3D 의 미리보기 창과 같은 느낌)
   var INK = '#e2c9a0', FILL = 'rgba(226,201,160,0.16)', DIM = '#94a3b8', TXT = '#cbd5e1';
-  function svg(W, H, body) { return '<svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="xMidYMid meet">' + body + '</svg>'; }
-  //  선형 그림 세 가지 — 그림 칸의 실제 크기(W × H px)에 맞춰 그린다 (창을 꽉 채운다)
-  var ELCOL = { L: '#e2c9a0', S: '#fbbf24', C: '#38bdf8' };
+  function svg(W, H, body) { return '<svg viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '">' + body + '</svg>'; }
+  //  그림은 그림 칸의 실제 크기(W × H px)에 맞춰 그린다. 점 · 값은 모두 서버가 준 것이다.
+  //  확대 · 이동 : 휠 = 확대(커서 자리 기준) · 끌기 = 옮기기 · Reset / 두 번 누르기 = 처음으로. 글자 크기는 그대로 두고 그림만 다시 그린다.
+  var ELCOL = { L: '#e2c9a0', S: '#fbbf24', C: '#38bdf8' }, FZ = {};
+  function figKey() { return editing ? editing + (editing === 'align' ? ':' + atab : '') : ''; }
+  function zv() { return FZ[figKey()] || { z: 1, tx: 0, ty: 0 }; }
+  function zmap(W, H) { var v = zv(); return { z: v.z, X: function (x) { return (x - W / 2) * v.z + W / 2 + v.tx; }, Y: function (y) { return (y - H / 2) * v.z + H / 2 + v.ty; } }; }
   function nice(span, n) { var raw = Math.max(span, 1e-9) / Math.max(1, n), p = Math.pow(10, Math.floor(Math.log(raw) / Math.LN10)), m = raw / p; return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p; }
+  function niceUp(x) { var p = Math.pow(10, Math.floor(Math.log(Math.max(x, 1e-9)) / Math.LN10 + 1e-9)), m = x / p; return (m <= 1.000001 ? 1 : m <= 2.000001 ? 2 : m <= 5.000001 ? 5 : 10) * p; }
   function sT(x, y, t, o) { o = o || {}; return '<text x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" fill="' + (o.c || TXT) + '" font-size="' + (o.s || 11) + '"' + (o.a ? ' text-anchor="' + o.a + '"' : '') + (o.b ? ' font-weight="700"' : '') + '>' + t + '</text>'; }
   function sL(x1, y1, x2, y2, col, w, dash) { return '<line x1="' + x1.toFixed(1) + '" y1="' + y1.toFixed(1) + '" x2="' + x2.toFixed(1) + '" y2="' + y2.toFixed(1) + '" stroke="' + col + '" stroke-width="' + (w || 1) + '"' + (dash ? ' stroke-dasharray="' + dash + '"' : '') + '/>'; }
   function sP(pts, col, w, dash, fill) { if (pts.length < 2) return ''; return '<path d="' + pts.map(function (q, k) { return (k ? 'L' : 'M') + q[0].toFixed(1) + ' ' + q[1].toFixed(1); }).join(' ') + (fill ? ' Z' : '') + '" fill="' + (fill || 'none') + '" stroke="' + col + '" stroke-width="' + (w || 1) + '"' + (dash ? ' stroke-dasharray="' + dash + '"' : '') + ' stroke-linejoin="round"/>'; }
+  function sDot(x, y, r, col) { return '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="' + r + '" fill="#15181c" stroke="' + col + '" stroke-width="1.2"/>'; }
+  function sBox(x, y) { return '<rect x="' + (x - 3.5).toFixed(1) + '" y="' + (y - 3.5).toFixed(1) + '" width="7" height="7" fill="#15181c" stroke="#f1f5f9" stroke-width="1.3"/>'; }
   function supCol(p) { return p.name.charAt(0) === 'A' ? COL.abut : COL.pier; }
   function pc(v, d) { return (v >= 0 ? '+' : '') + (v * 100).toFixed(d == null ? 3 : d); }
   function figPlan(c, W, H, zoom) {
-    var AL = c.AL, pl = AL.plan, pad = 56, i, nb = 48, cl = [], lf = [], rt = [], all = [], g = '';
-    if (c.L) for (i = 0; i <= nb; i++) { var s = c.L * i / nb; cl.push(c.en(s, 0)); lf.push(c.en(s, -c.W / 2)); rt.push(c.en(s, c.W / 2)); }
-    if (zoom && c.L) all = lf.concat(rt); else { for (i = 0; i <= 160; i++) all.push(pl.at(pl.len * i / 160)); all = all.concat(pl.P, lf, rt); }
+    var F = c.fig.plan, br = F.br, pad = 56, all = [], g = '', Z = zmap(W, H);
+    if (zoom && c.L) all = br.lf.concat(br.rt); else { F.els.forEach(function (e) { all = all.concat(e.pts); }); F.P.forEach(function (p) { all.push([p.E, p.N]); }); all = all.concat(br.lf, br.rt); }
     var E0 = Infinity, E1 = -Infinity, N0 = Infinity, N1 = -Infinity;
-    all.forEach(function (p) { E0 = Math.min(E0, p.E); E1 = Math.max(E1, p.E); N0 = Math.min(N0, p.N); N1 = Math.max(N1, p.N); });
+    all.forEach(function (p) { E0 = Math.min(E0, p[0]); E1 = Math.max(E1, p[0]); N0 = Math.min(N0, p[1]); N1 = Math.max(N1, p[1]); });
     if (zoom) { var mg = Math.max(c.L * 0.08, c.W); E0 -= mg; E1 += mg; N0 -= mg; N1 += mg; }
-    var K = Math.min((W - 2 * pad) / Math.max(E1 - E0, 1), (H - 2 * pad) / Math.max(N1 - N0, 1));
-    var X = function (p) { return pad + ((W - 2 * pad) - (E1 - E0) * K) / 2 + (p.E - E0) * K; }, Y = function (p) { return H - pad - ((H - 2 * pad) - (N1 - N0) * K) / 2 - (p.N - N0) * K; };
-    var xy = function (p) { return [X(p), Y(p)]; }, inView = function (p) { var x = X(p), y = Y(p); return x > 4 && x < W - 4 && y > 4 && y < H - 4; };
-    g += sP(pl.P.map(xy), '#64748b', 1, '5 4');   // 접선 다각형 (BP – IP – EP)
-    if (c.L) g += sP(lf.concat(rt.slice().reverse()).map(xy), INK, 1.2, null, FILL);
-    pl.els.forEach(function (e) { var m = clamp(Math.ceil(e.L * K / 5), 1, 90), pts = []; for (var j = 0; j <= m; j++) pts.push(xy(elAt(e, e.L * j / m))); g += sP(pts, ELCOL[e.type], 2); });
-    //  측점 눈금
-    var vis = zoom ? (c.L || 100) * 1.3 : pl.len, st = nice(vis, 10), k0 = Math.ceil(AL.sta0 / st - 1e-9), k1 = Math.floor(AL.end / st + 1e-9);
-    for (i = k0; i <= k1 && i - k0 < 400; i++) { var p = AL.at(i * st); if (!inView(p)) continue; var nx = -Math.sin(p.h), ny = -Math.cos(p.h), x = X(p), y = Y(p);
-      g += sL(x - nx * 4, y - ny * 4, x + nx * 4, y + ny * 4, DIM, 1) + sT(x + nx * 16, y + ny * 16 + 3.5, staTxt(i * st), { c: DIM, s: 10, a: 'middle' }); }
-    //  곡선의 주요점
-    pl.rep.forEach(function (r) {
-      if (!(r.R > 0) || r.ST - r.TS < 1e-6) return;
-      [[r.L1 > 1e-6 ? 'BTC' : 'BC', r.TS], [r.L1 > 1e-6 ? 'BC' : '', r.SC], [r.L2 > 1e-6 ? 'EC' : '', r.CS], [r.L2 > 1e-6 ? 'ETC' : 'EC', r.ST]].forEach(function (q) {
-        if (!q[0]) return; var p = pl.at(q[1]); if (!inView(p)) return; var nx = Math.sin(p.h), ny = Math.cos(p.h), x = X(p), y = Y(p);
-        g += '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="2.6" fill="#15181c" stroke="' + TXT + '" stroke-width="1.2"/>' + sT(x + nx * 15, y + ny * 15 + 3.5, q[0], { s: 10, a: 'middle' });
-      });
-    });
-    //  BP · IP · EP
-    pl.P.forEach(function (p, j) {
-      if (!inView(p)) return; var x = X(p), y = Y(p), r = j > 0 && j < pl.P.length - 1 ? pl.rep[j - 1] : null;
-      var end = j === 0 || j === pl.P.length - 1, q2 = end ? pl.at(j === 0 ? 0 : pl.len) : null, ux = end ? Math.cos(q2.h) * (j === 0 ? -1 : 1) : 0, uy = end ? -Math.sin(q2.h) * (j === 0 ? -1 : 1) : 0;   // BP · EP 이름은 선형이 끝나는 쪽 바깥에
-      g += '<rect x="' + (x - 3.5).toFixed(1) + '" y="' + (y - 3.5).toFixed(1) + '" width="7" height="7" fill="#15181c" stroke="#f1f5f9" stroke-width="1.3"/>' +
-           (end ? sT(x + ux * 14, y + uy * 14 + 4, p.name, { c: '#f1f5f9', s: 12, b: 1, a: ux > 0.3 ? 'start' : (ux < -0.3 ? 'end' : 'middle') }) : sT(x + 9, y - 8, p.name, { c: '#f1f5f9', s: 12, b: 1 }));
+    var K = Math.min((W - 2 * pad) / Math.max(E1 - E0, 1), (H - 2 * pad) / Math.max(N1 - N0, 1)), Kz = K * Z.z;
+    var X = function (e) { return Z.X(pad + ((W - 2 * pad) - (E1 - E0) * K) / 2 + (e - E0) * K); }, Y = function (n) { return Z.Y(H - pad - ((H - 2 * pad) - (N1 - N0) * K) / 2 - (n - N0) * K); };
+    var xy = function (q) { return [X(q[0]), Y(q[1])]; }, inView = function (x, y) { return x > 4 && x < W - 4 && y > 4 && y < H - 4; };
+    g += sP(F.P.map(function (p) { return [X(p.E), Y(p.N)]; }), '#64748b', 1, '5 4');   // 접선 다각형 (BP – IP – EP)
+    if (c.L) g += sP(br.lf.concat(br.rt.slice().reverse()).map(xy), INK, 1.2, null, FILL);
+    F.els.forEach(function (e) { g += sP(e.pts.map(xy), ELCOL[e.t], 2); });
+    //  측점 눈금 — 확대한 만큼 촘촘하게 (서버가 준 눈금 가운데에서 고른다)
+    var st = niceUp(Math.max(F.tick, 95 / Kz));
+    F.ticks.forEach(function (t) { if (Math.abs(t[0] / st - Math.round(t[0] / st)) > 1e-6) return; var x = X(t[1]), y = Y(t[2]); if (!inView(x, y)) return; var nx = -Math.sin(t[3]), ny = -Math.cos(t[3]);
+      g += sL(x - nx * 4, y - ny * 4, x + nx * 4, y + ny * 4, DIM, 1) + sT(x + nx * 16, y + ny * 16 + 3.5, staTxt(t[0]), { c: DIM, s: 10, a: 'middle' }); });
+    //  곡선의 주요점 (BTC · BC · EC · ETC)
+    c.rep.forEach(function (r) { r.mp.forEach(function (q) { var x = X(q[1]), y = Y(q[2]); if (!inView(x, y)) return; g += sDot(x, y, 2.6, TXT) + sT(x + Math.sin(q[3]) * 15, y + Math.cos(q[3]) * 15 + 3.5, q[0], { s: 10, a: 'middle' }); }); });
+    //  BP · IP · EP — BP · EP 이름은 선형이 끝나는 쪽 바깥에
+    F.P.forEach(function (p, j) {
+      var x = X(p.E), y = Y(p.N); if (!inView(x, y)) return;
+      var end = j === 0 || j === F.P.length - 1, hh = j === 0 ? F.h0 : F.h1, ux = end ? Math.cos(hh) * (j === 0 ? -1 : 1) : 0, uy = end ? -Math.sin(hh) * (j === 0 ? -1 : 1) : 0, r = end ? null : c.rep[j - 1];
+      g += sBox(x, y) + (end ? sT(x + ux * 14, y + uy * 14 + 4, p.name, { c: '#f1f5f9', s: 12, b: 1, a: ux > 0.3 ? 'start' : (ux < -0.3 ? 'end' : 'middle') }) : sT(x + 9, y - 8, p.name, { c: '#f1f5f9', s: 12, b: 1 }));
       if (r && r.R > 0) g += sT(x + 9, y + 6, 'R = ' + f2(r.R) + (p.A1 || p.A2 ? ' · A = ' + f2(p.A1) + ' / ' + f2(p.A2) : ''), { c: DIM, s: 10.5 });
     });
     //  교량
     if (c.L) {
-      g += sP(cl.map(xy), COL.cl, 1.4, '7 4');
-      c.sup.forEach(function (p) { var a = xy(c.en(p.rel, -c.W / 2)), b = xy(c.en(p.rel, c.W / 2)), col = supCol(p), dx = a[0] - b[0], dy = a[1] - b[1], d = hyp(dx, dy) || 1;
-        g += sL(a[0], a[1], b[0], b[1], col, 2) + (zoom ? sT(a[0] + dx / d * 12, a[1] + dy / d * 12 + 4, p.name, { c: col, s: 12, b: 1, a: 'middle' }) : ''); });
-      if (!zoom) { var mp = AL.at(c.bsta + c.L / 2), off = c.W / 2 * K + 32, bx = X(mp) + Math.sin(mp.h) * off, by = Y(mp) + Math.cos(mp.h) * off; g += sT(bx, by + 4, '교량 ' + staTxt(c.bsta) + ' ~ ' + staTxt(c.bsta + c.L), { c: INK, s: 11, b: 1, a: 'middle' }); }
+      g += sP(br.cl.map(xy), COL.cl, 1.4, '7 4');
+      var names = zoom || Z.z > 2.5;   // 전체 그림에서는 교량을 한 번만 가리키고, 키우면 지점 이름을 적는다
+      c.sup.forEach(function (p) { var a = xy(p.le), b = xy(p.re), col = supCol(p), dx = a[0] - b[0], dy = a[1] - b[1], d = Math.sqrt(dx * dx + dy * dy) || 1;
+        g += sL(a[0], a[1], b[0], b[1], col, 2) + (names ? sT(a[0] + dx / d * 12, a[1] + dy / d * 12 + 4, p.name, { c: col, s: 12, b: 1, a: 'middle' }) : ''); });
+      if (!names && br.mid) { var off = c.W / 2 * Kz + 32; g += sT(X(br.mid[0]) + Math.sin(br.mid[2]) * off, Y(br.mid[1]) + Math.cos(br.mid[2]) * off + 4, '교량 ' + staTxt(c.bsta) + ' ~ ' + staTxt(c.bsta + c.L), { c: INK, s: 11, b: 1, a: 'middle' }); }
     }
-    //  범례 · 방위
+    //  범례 · 방위 (제자리)
     g += sT(14, 20, zoom ? '교량 평면 (위 = 북)' : '평면 선형 (위 = 북 · 오른쪽 = 동)', { c: DIM });
     [['직선', ELCOL.L], ['크로소이드', ELCOL.S], ['원곡선', ELCOL.C]].forEach(function (q, j) { g += sL(14 + j * 92, 36, 38 + j * 92, 36, q[1], 2.5) + sT(43 + j * 92, 39.5, q[0], { c: DIM, s: 10.5 }); });
     g += sL(W - 26, 44, W - 26, 16, TXT, 1.2) + sP([[W - 30, 23], [W - 26, 14], [W - 22, 23]], TXT, 1.2) + sT(W - 26, 58, 'N', { s: 11, a: 'middle', b: 1 });
     return svg(W, H, g);
   }
-  //  종단 · 편경사 그림이 같이 쓰는 틀 : 가로 = 측점, 세로 = 값
+  //  종단 · 편경사 그림이 같이 쓰는 틀 : 가로 = 측점, 세로 = 값. 확대 · 이동은 보이는 범위를 바꾼다(틀과 눈금은 제자리).
   function staFrame(c, W, H, lo, hi, fmt, unit) {
-    var AL = c.AL, sA = Math.min(AL.sta0, c.bsta), sB = Math.max(AL.end, c.bsta + c.L);
-    AL.prof.V.forEach(function (v) { sA = Math.min(sA, v.s); sB = Math.max(sB, v.s); });
-    if (sB - sA < 1) sB = sA + 1;
-    var l = 70, r = 34, t = 50, b = 44, PW = W - l - r, PH = H - t - b, X = function (s) { return l + (s - sA) / (sB - sA) * PW; }, Y = function (v) { return t + (1 - (v - lo) / (hi - lo)) * PH; }, g = '', i;
-    var ys = nice(hi - lo, 5), xs = nice(sB - sA, Math.max(4, Math.floor(PW / 110)));
-    for (i = Math.ceil(lo / ys - 1e-9); i * ys <= hi + 1e-9; i++) g += sL(l, Y(i * ys), W - r, Y(i * ys), '#313846', 1) + sT(l - 8, Y(i * ys) + 3.5, fmt(i * ys), { c: DIM, s: 10.5, a: 'end' });
-    for (i = Math.ceil(sA / xs - 1e-9); i * xs <= sB + 1e-9; i++) g += sL(X(i * xs), t, X(i * xs), H - b, '#313846', 1) + sT(X(i * xs), H - b + 16, staTxt(i * xs), { c: DIM, s: 10.5, a: 'middle' });
+    var sA = c.fig.sA, sB = c.fig.sB, l = 70, r = 34, t = 50, b = 44, PW = W - l - r, PH = H - t - b, v = zv(), g = '', i;
+    var ux = function (X) { return ((X - W / 2 - v.tx) / v.z + W / 2 - l) / PW; }, uy = function (Y) { return ((Y - H / 2 - v.ty) / v.z + H / 2 - t) / PH; };
+    var a0 = sA + ux(l) * (sB - sA), a1 = sA + ux(l + PW) * (sB - sA), h1 = hi - uy(t) * (hi - lo), h0 = hi - uy(t + PH) * (hi - lo);
+    var X = function (s) { return l + (s - a0) / (a1 - a0) * PW; }, Y = function (val) { return t + (h1 - val) / (h1 - h0) * PH; };
+    var ys = nice(h1 - h0, 5), xs = nice(a1 - a0, Math.max(4, Math.floor(PW / 110)));
+    for (i = Math.ceil(h0 / ys - 1e-9); i * ys <= h1 + 1e-9; i++) g += sL(l, Y(i * ys), W - r, Y(i * ys), '#313846', 1) + sT(l - 8, Y(i * ys) + 3.5, fmt(i * ys), { c: DIM, s: 10.5, a: 'end' });
+    for (i = Math.ceil(a0 / xs - 1e-9); i * xs <= a1 + 1e-9; i++) g += sL(X(i * xs), t, X(i * xs), H - b, '#313846', 1) + sT(X(i * xs), H - b + 16, staTxt(i * xs), { c: DIM, s: 10.5, a: 'middle' });
     g += '<rect x="' + l + '" y="' + t + '" width="' + PW.toFixed(1) + '" height="' + PH.toFixed(1) + '" fill="none" stroke="#475569" stroke-width="1"/>' + sT(l - 8, t - 10, unit, { c: DIM, s: 10.5, a: 'end' });
+    g += '<clipPath id="bbClip"><rect x="' + l + '" y="' + t + '" width="' + PW.toFixed(1) + '" height="' + PH.toFixed(1) + '"/></clipPath><g clip-path="url(#bbClip)">';   // 값은 틀 안에서만 보인다
     if (c.L) g += '<rect x="' + X(c.bsta).toFixed(1) + '" y="' + t + '" width="' + Math.max(1, X(c.bsta + c.L) - X(c.bsta)).toFixed(1) + '" height="' + PH.toFixed(1) + '" fill="rgba(226,201,160,0.10)" stroke="none"/>';
-    return { g: g, X: X, Y: Y, sA: sA, sB: sB, l: l, r: r, t: t, b: b };
+    return { g: g, X: X, Y: Y, a0: a0, a1: a1, l: l, r: r, t: t, b: b };
   }
   function figProf(c, W, H) {
-    var AL = c.AL, V = AL.prof.V, sA = Math.min(AL.sta0, c.bsta), sB = Math.max(AL.end, c.bsta + c.L), lo = Infinity, hi = -Infinity, i, n = 260, pts = [];
-    V.forEach(function (v) { sA = Math.min(sA, v.s); sB = Math.max(sB, v.s); lo = Math.min(lo, v.y); hi = Math.max(hi, v.y); });
-    if (sB - sA < 1) sB = sA + 1;
-    for (i = 0; i <= n; i++) { var s = sA + (sB - sA) * i / n, y = AL.elev(s).y; pts.push([s, y]); lo = Math.min(lo, y); hi = Math.max(hi, y); }
+    var P = c.fig.prof, V = P.V, lo = Infinity, hi = -Infinity;
+    V.forEach(function (v) { lo = Math.min(lo, v.y); hi = Math.max(hi, v.y); }); P.pts.forEach(function (q) { lo = Math.min(lo, q[1]); hi = Math.max(hi, q[1]); });
     if (hi - lo < 0.5) { lo -= 0.5; hi += 0.5; } var mg = (hi - lo) * 0.16; lo -= mg; hi += mg;
-    var F = staFrame(c, W, H, lo, hi, f2, 'EL (m)'), X = F.X, Y = F.Y, g = F.g;
+    var F = staFrame(c, W, H, lo, hi, f2, 'EL (m)'), X = F.X, Y = F.Y, g = F.g, xy = function (q) { return [X(q[0]), Y(q[1])]; };
     g += sP(V.map(function (v) { return [X(v.s), Y(v.y)]; }), '#64748b', 1, '5 4');   // VIP 를 이은 꺾은선
-    g += sP(pts.map(function (q) { return [X(q[0]), Y(q[1])]; }), INK, 2);
+    g += sP(P.pts.map(xy), INK, 2);
     V.forEach(function (v, j) {
-      if (v.L > 0) { var cv = [], m = 30; for (i = 0; i <= m; i++) { var sv = v.bvc + v.L * i / m; cv.push([X(sv), Y(AL.elev(sv).y)]); } g += sP(cv, ELCOL.C, 2.6);
-        [['BVC', v.bvc], ['EVC', v.evc]].forEach(function (q) { var yy = AL.elev(q[1]).y; g += '<circle cx="' + X(q[1]).toFixed(1) + '" cy="' + Y(yy).toFixed(1) + '" r="2.6" fill="#15181c" stroke="' + TXT + '" stroke-width="1.2"/>' + sT(X(q[1]), Y(yy) + 16, q[0], { s: 10, a: 'middle', c: DIM }); }); }
-      var up = v.g1 == null || v.g2 == null || v.g2 <= v.g1;   // 볼록이면 이름을 위에, 오목이면 아래에
-      g += '<rect x="' + (X(v.s) - 3.5).toFixed(1) + '" y="' + (Y(v.y) - 3.5).toFixed(1) + '" width="7" height="7" fill="#15181c" stroke="#f1f5f9" stroke-width="1.3"/>' +
-           sT(X(v.s) + (j === 0 ? 8 : (j === V.length - 1 ? -8 : 0)), Y(v.y) + (up ? -22 : 20), v.name + (v.L ? ' · L = ' + f2(v.L) : ''), { c: '#f1f5f9', s: 11.5, b: 1, a: j === 0 ? 'start' : (j === V.length - 1 ? 'end' : 'middle') }) +
-           sT(X(v.s) + (j === 0 ? 8 : (j === V.length - 1 ? -8 : 0)), Y(v.y) + (up ? -9 : 33), staTxt(v.s) + ' · EL ' + f3(v.y), { c: DIM, s: 10.5, a: j === 0 ? 'start' : (j === V.length - 1 ? 'end' : 'middle') });
-      if (v.g2 != null) { var w = V[j + 1], mx = (X(v.s) + X(w.s)) / 2, my = (Y(v.y) + Y(w.y)) / 2; g += sT(mx + 10, my + 20, pc(v.g2) + ' %', { c: ELCOL.L, s: 11, a: 'start' }); }
+      if (v.cv.length) { g += sP(v.cv.map(xy), ELCOL.C, 2.6); [['BVC', v.cv[0]], ['EVC', v.cv[v.cv.length - 1]]].forEach(function (q) { g += sDot(X(q[1][0]), Y(q[1][1]), 2.6, TXT) + sT(X(q[1][0]), Y(q[1][1]) + 16, q[0], { s: 10, a: 'middle', c: DIM }); }); }
+      var up = v.g1 == null || v.g2 == null || v.g2 <= v.g1, an = j === 0 ? 'start' : (j === V.length - 1 ? 'end' : 'middle'), dx = j === 0 ? 8 : (j === V.length - 1 ? -8 : 0);   // 볼록이면 이름을 위에, 오목이면 아래에
+      g += sBox(X(v.s), Y(v.y)) + sT(X(v.s) + dx, Y(v.y) + (up ? -22 : 20), v.name + (v.L ? ' · L = ' + f2(v.L) : ''), { c: '#f1f5f9', s: 11.5, b: 1, a: an }) + sT(X(v.s) + dx, Y(v.y) + (up ? -9 : 33), staTxt(v.s) + ' · EL ' + f3(v.y), { c: DIM, s: 10.5, a: an });
+      if (v.g2 != null) { var w = V[j + 1]; g += sT((X(v.s) + X(w.s)) / 2 + 10, (Y(v.y) + Y(w.y)) / 2 + 20, pc(v.g2) + ' %', { c: ELCOL.L, s: 11, a: 'start' }); }
     });
-    if (c.L) c.sup.forEach(function (p) { var col = supCol(p), x = X(p.sta), y = Y(p.y);
-      g += sL(x, y, x, H - F.b, col, 1, '3 3') + '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="3.2" fill="' + col + '"/>' + sT(x, F.t + 14, p.name, { c: col, s: 11, b: 1, a: 'middle' }); });
-    g += sT(14, 20, '종단 계획고 (세로를 키워 그림) · 옅은 띠 = 교량 구간', { c: DIM }) + sL(W - 210, 17, W - 186, 17, INK, 2.5) + sT(W - 181, 20.5, '직선 경사', { c: DIM, s: 10.5 }) + sL(W - 116, 17, W - 92, 17, ELCOL.C, 2.5) + sT(W - 87, 20.5, '종단곡선', { c: DIM, s: 10.5 });
+    if (c.L) c.sup.forEach(function (p) { var col = supCol(p), x = X(p.sta), y = Y(p.y); g += sL(x, y, x, H - F.b, col, 1, '3 3') + '<circle cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="3.2" fill="' + col + '"/>' + sT(x, F.t + 14, p.name, { c: col, s: 11, b: 1, a: 'middle' }); });
+    g += '</g>' + sT(14, 20, '종단 계획고 (세로를 키워 그림) · 옅은 띠 = 교량 구간', { c: DIM }) + sL(W - 210, 17, W - 186, 17, INK, 2.5) + sT(W - 181, 20.5, '직선 경사', { c: DIM, s: 10.5 }) + sL(W - 116, 17, W - 92, 17, ELCOL.C, 2.5) + sT(W - 87, 20.5, '종단곡선', { c: DIM, s: 10.5 });
     return svg(W, H, g);
   }
   function figSuper(c, W, H) {
-    var AL = c.AL, lo = -1, hi = 1, CL = '#38bdf8', CR = '#fbbf24';
-    [AL.sl.A, AL.sr.A].forEach(function (A) { A.forEach(function (q) { lo = Math.min(lo, q.v); hi = Math.max(hi, q.v); }); });
+    var S = c.fig.sup, lo = -1, hi = 1, CL = '#38bdf8', CR = '#fbbf24';
+    [S.l, S.r].forEach(function (A) { A.forEach(function (q) { lo = Math.min(lo, q[1]); hi = Math.max(hi, q[1]); }); });
     var mg = (hi - lo) * 0.2; lo -= mg; hi += mg;
     var F = staFrame(c, W, H, lo, hi, function (v) { return (v > 0 ? '+' : '') + f1(v); }, '편경사 (%)'), X = F.X, Y = F.Y, g = F.g;
     g += sL(F.l, Y(0), W - F.r, Y(0), '#94a3b8', 1, '2 3');
-    [[AL.sl, CL, -1], [AL.sr, CR, 1]].forEach(function (q) {
-      var A = q[0].A, pts = [[X(F.sA), Y(q[0].at(F.sA) * 100)]]; A.forEach(function (p) { if (p.s >= F.sA && p.s <= F.sB) pts.push([X(p.s), Y(p.v)]); }); pts.push([X(F.sB), Y(q[0].at(F.sB) * 100)]);
+    [[S.l, CL, -1, S.lA, S.lB], [S.r, CR, 1, S.rA, S.rB]].forEach(function (q) {
+      var pts = [[X(c.fig.sA), Y(q[3])]]; q[0].forEach(function (p) { if (p[0] >= c.fig.sA && p[0] <= c.fig.sB) pts.push([X(p[0]), Y(p[1])]); }); pts.push([X(c.fig.sB), Y(q[4])]);
       g += sP(pts, q[1], 2);
-      A.forEach(function (p) { g += '<circle cx="' + X(p.s).toFixed(1) + '" cy="' + Y(p.v).toFixed(1) + '" r="3" fill="#15181c" stroke="' + q[1] + '" stroke-width="1.4"/>' + sT(X(p.s), Y(p.v) + (q[2] < 0 ? 15 : -8), (p.v > 0 ? '+' : '') + f2(p.v), { c: q[1], s: 10, a: 'middle' }); });
+      q[0].forEach(function (p) { g += sDot(X(p[0]), Y(p[1]), 3, q[1]) + sT(X(p[0]), Y(p[1]) + (q[2] < 0 ? 15 : -8), (p[1] > 0 ? '+' : '') + f2(p[1]), { c: q[1], s: 10, a: 'middle' }); });
     });
     if (c.L) c.sup.forEach(function (p) { var col = supCol(p), x = X(p.sta); g += sL(x, F.t, x, H - F.b, col, 1, '3 3') + sT(x, F.t + 14, p.name, { c: col, s: 11, b: 1, a: 'middle' }); });
-    g += sT(14, 20, '편경사 — 중심에서 바깥으로 갈 때 오르면 +, 내리면 − · 옅은 띠 = 교량 구간', { c: DIM }) + sL(W - 176, 17, W - 152, 17, CL, 2.5) + sT(W - 147, 20.5, '왼쪽', { c: DIM, s: 10.5 }) + sL(W - 104, 17, W - 80, 17, CR, 2.5) + sT(W - 75, 20.5, '오른쪽', { c: DIM, s: 10.5 });
+    g += '</g>' + sT(14, 20, '편경사 — 중심에서 바깥으로 갈 때 오르면 +, 내리면 − · 옅은 띠 = 교량 구간', { c: DIM }) + sL(W - 176, 17, W - 152, 17, CL, 2.5) + sT(W - 147, 20.5, '왼쪽', { c: DIM, s: 10.5 }) + sL(W - 104, 17, W - 80, 17, CR, 2.5) + sT(W - 75, 20.5, '오른쪽', { c: DIM, s: 10.5 });
     return svg(W, H, g);
   }
   var OUT = {
@@ -507,18 +368,18 @@
       return h + '</table><div class="bb-sum">교량 길이 <b>' + f2(c.L) + ' m</b> · 지간 ' + c.spans.length + '개 · 교각 ' + Math.max(0, c.spans.length - 1) + '기' + (c.R ? ' · 구간 안 가장 작은 반경 R = ' + f2(c.R) + ' m' : ' · 평면 직선') + ' · 좌표는 넣은 좌표계 그대로</div>';
     },
     planrep: function (c) {   // 선형 계산서 — 제원 표와 주요점 측점 표 (옆으로 잘리지 않게 둘로 나눴다)
-      var AL = c.AL, pl = AL.plan, S = function (v) { return staTxt(AL.sta0 + v); }, deg = function (r) { var d = Math.abs(r.D) * 180 / Math.PI; return d.toFixed(4) + '° ' + (r.D > 0 ? '좌' : '우'); };
+      var deg = function (r) { var d = Math.abs(r.D) * 180 / Math.PI; return d.toFixed(4) + '° ' + (r.D > 0 ? '좌' : '우'); }, tail = '선형 길이 <b>' + f3(c.len) + ' m</b> · ' + staTxt(c.sta0) + ' ~ ' + staTxt(c.end) + ' · 교량 ' + staTxt(c.bsta) + ' ~ ' + staTxt(c.bsta + c.L);
       var h1 = '<table class="bb-t"><tr><th>IP</th><th>교각</th><th>TL1 (m)</th><th>TL2 (m)</th><th>Ls1 (m)</th><th>Lc (m)</th><th>Ls2 (m)</th></tr>', h2 = '<table class="bb-t" style="margin-top:8px"><tr><th>IP</th><th>BTC</th><th>BC</th><th>EC</th><th>ETC</th></tr>', note = '', none = '<td colspan="6" style="text-align:center;color:#94a3b8">반경 없음 — 꺾인 채로 잇는다</td>';
-      pl.rep.forEach(function (r) {
+      c.rep.forEach(function (r) {
         h1 += '<tr><td><b>' + r.name + '</b></td>' + (r.R > 0 ? '<td>' + deg(r) + '</td><td>' + f3(r.T1) + '</td><td>' + f3(r.T2) + '</td><td>' + f3(r.L1) + '</td><td>' + f3(r.Lc) + '</td><td>' + f3(r.L2) + '</td>' : none) + '</tr>';
-        h2 += '<tr><td><b>' + r.name + '</b></td><td>' + (r.L1 > 1e-6 ? S(r.TS) : '-') + '</td><td>' + S(r.SC) + '</td><td>' + S(r.CS) + '</td><td>' + (r.L2 > 1e-6 ? S(r.ST) : '-') + '</td></tr>';
+        h2 += '<tr><td><b>' + r.name + '</b></td><td>' + (r.L1 > 1e-6 ? staTxt(r.TS) : '-') + '</td><td>' + staTxt(r.SC) + '</td><td>' + staTxt(r.CS) + '</td><td>' + (r.L2 > 1e-6 ? staTxt(r.ST) : '-') + '</td></tr>';
         if (r.cut) note += ' · ' + r.name + ' : 크로소이드가 교각보다 길어 줄여 넣음'; if (r.over) note += ' · ' + r.name + ' : 앞 곡선과 겹쳐 직선 없이 이음';
       });
-      if (!pl.rep.length) return '<div class="bb-sum" style="margin-top:0">IP 없음 — BP 에서 EP 까지 직선.<br>선형 길이 <b>' + f3(pl.len) + ' m</b> · ' + staTxt(AL.sta0) + ' ~ ' + staTxt(AL.end) + ' · 교량 ' + staTxt(c.bsta) + ' ~ ' + staTxt(c.bsta + c.L) + '</div>';
-      return h1 + '</table>' + h2 + '</table><div class="bb-sum">선형 길이 <b>' + f3(pl.len) + ' m</b> · ' + staTxt(AL.sta0) + ' ~ ' + staTxt(AL.end) + ' · 교량 ' + staTxt(c.bsta) + ' ~ ' + staTxt(c.bsta + c.L) + note + '</div>';
+      if (!c.rep.length) return '<div class="bb-sum" style="margin-top:0">IP 없음 — BP 에서 EP 까지 직선.<br>' + tail + '</div>';
+      return h1 + '</table>' + h2 + '</table><div class="bb-sum">' + tail + note + '</div>';
     },
     profrep: function (c) {
-      var V = c.AL.prof.V, h = '<div class="bb-scroll"><table class="bb-t"><tr><th>VIP</th><th>Station</th><th>ELEV. (m)</th><th>앞 경사 (%)</th><th>뒤 경사 (%)</th><th>곡선길이</th><th>BVC</th><th>EVC</th></tr>';
+      var V = c.fig.prof.V, h = '<div class="bb-scroll"><table class="bb-t"><tr><th>VIP</th><th>Station</th><th>ELEV. (m)</th><th>앞 경사 (%)</th><th>뒤 경사 (%)</th><th>곡선길이</th><th>BVC</th><th>EVC</th></tr>';
       V.forEach(function (v) { h += '<tr><td><b>' + v.name + '</b></td><td>' + staTxt(v.s) + '</td><td>' + f3(v.y) + '</td><td>' + (v.g1 == null ? '-' : pc(v.g1)) + '</td><td>' + (v.g2 == null ? '-' : pc(v.g2)) + '</td><td>' + (v.L ? f2(v.L) : '-') + '</td><td>' + (v.L ? staTxt(v.bvc) : '-') + '</td><td>' + (v.L ? staTxt(v.evc) : '-') + '</td></tr>'; });
       if (!V.length) h += '<tr><td colspan="8" style="text-align:center;color:#94a3b8">VIP 없음 — 계획고 0 으로 둔다</td></tr>';
       return h + '</table></div><div class="bb-sum">교량 구간 계획고 ' + c.sup.map(function (p) { return p.name + ' <b>' + f3(p.y) + '</b>'; }).join(' · ') + '</div>';
@@ -529,37 +390,32 @@
       return h + '</table><div class="bb-sum">값 = 중심에서 바깥으로 갈 때의 기울기 (오르면 +, 내리면 −). 표 사이는 곧게 잇고, 표 밖은 끝 값을 그대로 쓴다.</div>';
     },
     secval: function (c) { var s = c.sec; return '<div class="bb-sum">단면적 <b>' + f3(s.A) + ' m²</b> · 도심 높이(밑면에서) ' + f3(s.yc) + ' m · 단위 무게(24.5 kN/m³) ' + f1(s.A * 24.5) + ' kN/m</div>'; },
-    alignfig: function (c, W, H) {   // 고른 탭의 그림 — 그림 칸 크기에 맞춘다
-      W = Math.max(480, W || 960); H = Math.max(220, H || 420);
+    alignfig: function (c, W, H) {   // 고른 탭의 그림
       return atab === 'prof' ? figProf(c, W, H) : atab === 'super' ? figSuper(c, W, H) : figPlan(c, W, H, atab === 'sup');
     },
-    secfig: function (c) {
-      var s = c.sec, w = Math.max(s.Bt, s.Bb), W = 640, H = 460, K = Math.min(380 / w, 360 / s.H), X = function (x) { return W / 2 + x * K; }, Y = function (y) { return (H - s.H * K) / 2 - y * K; };
-      var d = s.poly.map(function (p, i) { return (i ? 'L' : 'M') + X(p[0]).toFixed(1) + ' ' + Y(p[1]).toFixed(1); }).join(' ') + ' Z';
-      var dim = function (x1, y1, x2, y2, t, dx, dy, anc) { return '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '" stroke="' + DIM + '" stroke-width="1"/><text x="' + ((x1 + x2) / 2 + (dx || 0)) + '" y="' + ((y1 + y2) / 2 + (dy || 0)) + '" font-size="12" fill="' + TXT + '" text-anchor="' + (anc || 'middle') + '">' + t + '</text>'; };
+    secfig: function (c, W, H) {
+      var s = c.sec, w = Math.max(s.Bt, s.Bb), Z = zmap(W, H), K = Math.min((W - 260) / w, (H - 100) / s.H), X = function (x) { return Z.X(W / 2 + x * K); }, Y = function (y) { return Z.Y((H - s.H * K) / 2 - y * K); };
+      var d = s.poly.map(function (p) { return [X(p[0]), Y(p[1])]; });
+      var dim = function (x1, y1, x2, y2, t, dx, dy, anc) { return sL(x1, y1, x2, y2, DIM, 1) + sT((x1 + x2) / 2 + (dx || 0), (y1 + y2) / 2 + (dy || 0), t, { s: 12, a: anc || 'middle' }); };
       var mmv = function (v) { return Math.round(v * 1000); };
-      return svg(W, H, '<path d="' + d + '" fill="' + FILL + '" stroke="' + INK + '" stroke-width="1.6"/>' +
+      return svg(W, H, sP(d, INK, 1.6, null, FILL) +
         dim(X(-s.Bt / 2), Y(0) - 14, X(s.Bt / 2), Y(0) - 14, mmv(s.Bt), 0, -6) + dim(X(-s.Bb / 2), Y(-s.H) + 16, X(s.Bb / 2), Y(-s.H) + 16, mmv(s.Bb), 0, 16) +
         dim(X(w / 2) + 26, Y(0), X(w / 2) + 26, Y(-s.H), 'H ' + mmv(s.H), 8, 4, 'start') + dim(X(-w / 2) - 22, Y(0), X(-w / 2) - 22, Y(-s.Tt), mmv(s.Tt), -6, 4, 'end') + dim(X(-w / 2) - 22, Y(-(s.H - s.Tb)), X(-w / 2) - 22, Y(-s.H), mmv(s.Tb), -6, 4, 'end') +
-        '<text x="' + (X(s.Tw / 2) + 8) + '" y="' + Y(-s.H / 2) + '" font-size="12" fill="' + TXT + '">t ' + mmv(s.Tw) + '</text>' +
-        '<circle cx="' + X(0) + '" cy="' + Y(-(s.H - s.yc)) + '" r="3" fill="' + COL.cl + '"/><text x="' + (X(0) - 8) + '" y="' + (Y(-(s.H - s.yc)) + 4) + '" font-size="11" fill="' + COL.cl + '" text-anchor="end">도심</text>');
+        sT(X(s.Tw / 2) + 8, Y(-s.H / 2), 't ' + mmv(s.Tw), { s: 12 }) +
+        '<circle cx="' + X(0).toFixed(1) + '" cy="' + Y(-(s.H - s.yc)).toFixed(1) + '" r="3" fill="' + COL.cl + '"/>' + sT(X(0) - 8, Y(-(s.H - s.yc)) + 4, '도심', { s: 11, c: COL.cl, a: 'end' }));
     },
-    xsec: function (c) {   // 횡단면 (바닥판 · 포장 · 방호벽 · 거더)
-      var pr = profiles(c), s = c.sec, Wd = c.W, top = Math.max(c.deck.lh, c.deck.rh) + 0.25, bot = c.drop + s.H + Math.abs(c.crossY(Wd / 2)) + 0.45, W = 640, H = 460, K = Math.min((W - 60) / Wd, (H - 70) / (top + bot));
-      var X = function (o) { return W / 2 + o * K; }, y00 = (H - 30 - (top + bot) * K) / 2, Y = function (h) { return y00 + (top - h) * K; }, path = function (p) { return p.map(function (q, i) { return (i ? 'L' : 'M') + X(q[0]).toFixed(1) + ' ' + Y(q[1]).toFixed(1); }).join(' ') + ' Z'; };
-      var g = '<path d="' + path(pr.slab) + '" fill="rgba(185,195,207,0.30)" stroke="' + INK + '" stroke-width="1.2"/>';
-      if (pr.pave) g += '<path d="' + path(pr.pave) + '" fill="rgba(75,85,99,0.9)" stroke="#9ca3af" stroke-width="0.8"/>';
-      [pr.bl, pr.br].forEach(function (b) { if (b) g += '<path d="' + path(b) + '" fill="' + FILL + '" stroke="' + INK + '" stroke-width="1.2"/>'; });
-      c.offs.forEach(function (o, j) {
-        var yg = c.crossY(o) - c.drop; g += '<path d="' + path(s.poly.map(function (p) { return [o + p[0], yg + p[1]]; })) + '" fill="' + FILL + '" stroke="' + INK + '" stroke-width="1.2"/>';
-        g += '<text x="' + X(o) + '" y="' + (Y(yg - s.H) + 15) + '" font-size="11" fill="' + TXT + '" text-anchor="middle">G' + (j + 1) + '</text>';
-      });
-      for (var j = 0; j + 1 < c.offs.length; j++) { var ya = Y(c.crossY(c.offs[j]) - c.drop - s.H) + 30; g += '<line x1="' + X(c.offs[j]) + '" y1="' + ya + '" x2="' + X(c.offs[j + 1]) + '" y2="' + ya + '" stroke="' + DIM + '" stroke-width="1"/>' + (j === 0 ? '<text x="' + (X(c.offs[0]) + X(c.offs[1])) / 2 + '" y="' + (ya + 14) + '" font-size="11" fill="' + TXT + '" text-anchor="middle">@ ' + f2(c.spc) + '</text>' : ''); }
-      g += '<line x1="' + X(0) + '" y1="6" x2="' + X(0) + '" y2="' + (H - 6) + '" stroke="' + COL.cl + '" stroke-width="1" stroke-dasharray="6 4"/>';
-      g += '<line x1="' + X(-Wd / 2) + '" y1="' + (Y(top) - 4) + '" x2="' + X(Wd / 2) + '" y2="' + (Y(top) - 4) + '" stroke="' + DIM + '" stroke-width="1"/><text x="' + X(0) + '" y="' + (Y(top) - 10) + '" font-size="12" fill="' + TXT + '" text-anchor="middle">교폭 ' + f2(Wd) + ' m</text>';
-      var warn = (c.over.l < 0 || c.over.r < 0) ? '<text x="' + W / 2 + '" y="' + (H - 12) + '" font-size="12" fill="#fbbf24" text-anchor="middle">바깥 거더가 바닥판 밖으로 나간다 — 거더 수 · 간격 · 교폭을 확인하세요</text>' :
-        '<text x="' + W / 2 + '" y="' + (H - 12) + '" font-size="11" fill="' + DIM + '" text-anchor="middle">내민 길이 왼쪽 ' + f2(c.over.l) + ' / 오른쪽 ' + f2(c.over.r) + ' m</text>';
-      return svg(W, H, g + warn);
+    xsec: function (c, W, H) {   // 횡단면 (바닥판 · 포장 · 방호벽 · 거더) — 교량 시점(A1)의 편경사로
+      var pr = outlines(c, c.sup[0].el, c.sup[0].er), s = c.sec, Wd = c.W, Z = zmap(W, H), top = Math.max(c.deck.lh, c.deck.rh) + 0.25, bot = c.drop + s.H + Math.abs(pr.cy(Wd / 2)) + 0.45, K = Math.min((W - 60) / Wd, (H - 70) / (top + bot));
+      var X = function (o) { return Z.X(W / 2 + o * K); }, y00 = (H - 30 - (top + bot) * K) / 2, Y = function (h) { return Z.Y(y00 + (top - h) * K); }, path = function (p, col, w, fill) { return sP(p.map(function (q) { return [X(q[0]), Y(q[1])]; }), col, w, null, fill); };
+      var g = path(pr.slab, INK, 1.2, 'rgba(185,195,207,0.30)');
+      if (pr.pave) g += path(pr.pave, '#9ca3af', 0.8, 'rgba(75,85,99,0.9)');
+      [pr.bl, pr.br].forEach(function (b) { if (b) g += path(b, INK, 1.2, FILL); });
+      c.offs.forEach(function (o, j) { var yg = pr.cy(o) - c.drop; g += path(s.poly.map(function (p) { return [o + p[0], yg + p[1]]; }), INK, 1.2, FILL) + sT(X(o), Y(yg - s.H) + 15, 'G' + (j + 1), { a: 'middle' }); });
+      for (var j = 0; j + 1 < c.offs.length; j++) { var ya = Y(pr.cy(c.offs[j]) - c.drop - s.H) + 30; g += sL(X(c.offs[j]), ya, X(c.offs[j + 1]), ya, DIM, 1) + (j === 0 ? sT((X(c.offs[0]) + X(c.offs[1])) / 2, ya + 14, '@ ' + f2(c.spc), { a: 'middle' }) : ''); }
+      g += sL(X(0), 6, X(0), H - 6, COL.cl, 1, '6 4');
+      g += sL(X(-Wd / 2), Y(top) - 4, X(Wd / 2), Y(top) - 4, DIM, 1) + sT(X(0), Y(top) - 10, '교폭 ' + f2(Wd) + ' m', { s: 12, a: 'middle' });
+      g += (c.over.l < 0 || c.over.r < 0) ? sT(W / 2, H - 12, '바깥 거더가 바닥판 밖으로 나간다 — 거더 수 · 간격 · 교폭을 확인하세요', { s: 12, c: '#fbbf24', a: 'middle' }) : sT(W / 2, H - 12, '내민 길이 왼쪽 ' + f2(c.over.l) + ' / 오른쪽 ' + f2(c.over.r) + ' m', { c: DIM, a: 'middle' });
+      return svg(W, H, g);
     },
     gsum: function (c) {
       var h = '<table class="bb-t"><tr><th>지간</th><th>거더 길이 (m)</th><th>개수</th></tr>';
@@ -574,18 +430,23 @@
     },
     qty: function (c) {
       var h = '<table class="bb-t"><tr><th>부재</th><th>단면적 (m²)</th><th>길이 (m)</th><th>부피 (m³)</th></tr>', con = 0;
-      qtyRows(c).forEach(function (r) { var v = r[1] * r[2]; if (r[0] !== '포장') con += v; h += '<tr><td><b>' + r[0] + '</b></td><td>' + f3(r[1]) + '</td><td>' + f2(r[2]) + '</td><td>' + f2(v) + '</td></tr>'; });
+      c.qty.forEach(function (r) { var v = r[1] * r[2]; if (r[0] !== '포장') con += v; h += '<tr><td><b>' + r[0] + '</b></td><td>' + f3(r[1]) + '</td><td>' + f2(r[2]) + '</td><td>' + f2(v) + '</td></tr>'; });
       return h + '</table><div class="bb-sum">콘크리트(포장 빼고) <b>' + f1(con) + ' m³</b></div>';
     }
   };
+  var FIGBAR = '<div class="bb-figbar"><span>휠 = 확대 · 끌기 = 옮기기</span><button type="button" data-act="figreset" title="처음 크기로 (그림을 두 번 눌러도 된다)">Reset</button></div>';
+  function drawFig() {   // 열려 있는 창의 그림만 다시 그린다 (확대 · 이동 때마다)
+    var fig = el('bbFig'); if (!editing || !fig) return;
+    var W = Math.max(360, fig.clientWidth), H = Math.max(220, fig.clientHeight);
+    fig.innerHTML = C ? OUT[EDIT[editing].fig](C, W, H) + FIGBAR : '<div class="bb-view-msg">' + esc(askErr || '서버에서 계산해 오는 중입니다…') + '</div>';
+  }
   function refresh() {   // 목록과, 열려 있는 창의 그림 · 계산값을 다시 채운다 (입력 칸은 건드리지 않는다 — 치던 글자가 안 날아가게)
-    var c = calc(); renderSide(c);
+    renderSide();
     if (editing) {
-      var E = EDIT[editing], fig = el('bbFig'), form = el('bbForm');
-      if (form) Array.prototype.forEach.call(form.querySelectorAll('[data-out]'), function (n) { var k = n.getAttribute('data-out'); if (OUT[k]) n.innerHTML = OUT[k](c); });
-      if (fig) fig.innerHTML = OUT[E.fig](c, fig.clientWidth, fig.clientHeight);   // 계산표를 채운 다음에 잰다 — 그림 칸 크기가 그때 정해진다
+      var form = el('bbForm');
+      if (form && C) Array.prototype.forEach.call(form.querySelectorAll('[data-out]'), function (n) { var k = n.getAttribute('data-out'); if (OUT[k]) n.innerHTML = OUT[k](C); });
+      drawFig();   // 계산표를 채운 다음에 — 그림 칸 크기가 그때 정해진다
     }
-    return c;
   }
   function openEdit(id) {
     var E = EDIT[id], pv = el('bbPv'); if (!E || !pv) return;
@@ -602,18 +463,19 @@
     var t = ev.target; if (!t || !t.getAttribute) return;
     if (t.hasAttribute('data-layer')) { layers[t.getAttribute('data-layer')] = !!t.checked; draw3d(false); return; }
     var g = t.getAttribute('data-g'), k = t.getAttribute('data-k'), arr = t.getAttribute('data-arr'); if (!g || !k || !model[g]) return;
-    if (arr) { var rw = model.align[arr] && model.align[arr][+t.getAttribute('data-i')]; if (!rw) return; rw[k] = t.value; save(); draw3d(arr === 'ips', refresh()); return; }   // 표의 한 칸
+    if (arr) { var rw = model.align[arr] && model.align[arr][+t.getAttribute('data-i')]; if (!rw) return; rw[k] = t.value; save(); ask(arr === 'ips'); return; }   // 표의 한 칸
     model[g][k] = t.value;
     if (g === 'section' && k === 'preset') { var p = PRESETS[t.value]; if (p) { Object.keys(p).forEach(function (q) { model.section[q] = p[q]; }); el('bbForm').innerHTML = EDIT.section.form(); } }
     else if (g === 'section') { model.section.preset = '직접 입력'; var ps = root.querySelector('[data-g="section"][data-k="preset"]'); if (ps) ps.value = '직접 입력'; }
-    save(); draw3d(g === 'align', refresh());   // 교량 크기가 바뀌면 화면에 다시 맞춘다
+    save(); ask(g === 'align');   // 교량 크기가 바뀌면 화면에 다시 맞춘다
   }
   function act(name) {
     if (name === 'reset' || name === 'example') {
       var src = name === 'reset' ? DEF : EXAMPLE; GROUPS.forEach(function (g) { Object.keys(DEF[g]).forEach(function (k) { model[g][k] = copy(src[g][k] != null ? src[g][k] : DEF[g][k]); }); });
       model.section.preset = name === 'reset' ? DEF.section.preset : 'I 2400'; model.name = src.name; var nm = el('bbName'); if (nm) nm.value = model.name;
-      save(); if (editing) openEdit(editing); draw3d(true, refresh());
+      save(); FZ = {}; if (editing) openEdit(editing); ask(true, true);
     } else if (name === 'fit') { draw3d(true); }
+    else if (name === 'figreset') { delete FZ[figKey()]; drawFig(); }
     else if (name.indexOf('atab:') === 0) { atab = name.slice(5); openEdit('align'); }
     else if (name.indexOf('rowadd:') === 0 || name.indexOf('rowdel:') === 0) {
       var q = name.split(':'), rows = model.align[q[1]], i = +q[2]; if (!rows) return;
@@ -647,7 +509,7 @@
       stacked = window.innerWidth <= 900, h = Math.round(stacked ? clamp(v.clientWidth * 9 / 16, 300, 560) : Math.max(420, avail));   // 넓은 화면 = 창 아래 끝까지
     v.style.height = h + 'px'; s.style.height = stacked ? '' : h + 'px';
     if (three) { three.renderer.setSize(v.clientWidth, h); three.cam.aspect = v.clientWidth / h; three.cam.updateProjectionMatrix(); three.dirty = true; }
-    if (editing && EDIT[editing].stack) refresh();   // 그림이 칸 크기를 따라가는 창
+    if (editing) drawFig();   // 그림은 칸 크기를 따라간다
   }
   function init3d() {
     var host = el('bbView'); if (!host || !window.THREE) return;
@@ -705,25 +567,30 @@
     var geo = new T.BufferGeometry(); geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); geo.setIndex(idx);
     geo = geo.toNonIndexed(); geo.computeVertexNormals(); return geo;   // 면마다 따로 — 모서리가 또렷하게
   }
-  function draw3d(fitView, c) {
+  function draw3d(fitView) {
     if (!three) return;
-    var T = three.T, g = three.grp; c = c || calc();
+    var T = three.T, g = three.grp, c = C;
+    if (!c) return;   // 아직 서버 답이 없다 — 있던 그림을 그대로 둔다
     while (g.children.length) { var o = g.children.pop(); if (o.geometry) o.geometry.dispose(); if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } }
-    if (!c.L) { three.dirty = true; return; }
+    if (!c.L || !c.frames.length) { three.dirty = true; return; }
     var mat = function (col) { return new T.MeshPhongMaterial({ color: new T.Color(col), side: T.DoubleSide, shininess: 6 }); };
     var add = function (geo, col, edge) { g.add(new T.Mesh(geo, mat(col))); if (edge) g.add(new T.LineSegments(new T.EdgesGeometry(geo, 28), new T.LineBasicMaterial({ color: 0x3f4a59 }))); };
     var line = function (pts, col) { g.add(new T.Line(new T.BufferGeometry().setFromPoints(pts), new T.LineBasicMaterial({ color: new T.Color(col) }))); };
-    var V = function (p) { return new T.Vector3(p.x, p.y, p.z); };
-    var n = clamp(Math.ceil(c.L / (c.curved ? 1 : 5)), 2, 800), frames = [], prs = [], cl = [], minY = Infinity, pts = [];
-    for (var i = 0; i <= n; i++) { var p = c.at(c.L * i / n); prs.push(profiles(c, c.L * i / n)); frames.push({ o: [p.x, p.y, p.z], x: [-Math.sin(p.th), 0, Math.cos(p.th)], y: [0, 1, 0] }); cl.push(new T.Vector3(p.x, p.y + 0.03, p.z)); minY = Math.min(minY, p.y); }
-    [-c.W / 2, c.W / 2].forEach(function (o) { for (var k = 0; k <= n; k += Math.max(1, Math.floor(n / 40))) pts.push(V(c.pt(c.L * k / n, o))); pts.push(V(c.pt(c.L, o))); });
-    var along = function (k) { return function (f) { return prs[f][k]; }; };   // 측점마다의 횡단 외곽
+    var V = function (p) { return new T.Vector3(p[0], p[1], p[2]); };
+    //  서버가 준 틀 [x, y, z, 방향각, 왼쪽 편경사, 오른쪽 편경사] — 틀마다 횡단 외곽을 세워 이어 붙인다
+    var frames = [], prs = [], cl = [], minY = Infinity, pts = [];
+    c.frames.forEach(function (f) {
+      var sn = Math.sin(f[3]), cs = Math.cos(f[3]), pr = outlines(c, f[4], f[5]);
+      frames.push({ o: [f[0], f[1], f[2]], x: [-sn, 0, cs], y: [0, 1, 0] }); prs.push(pr); cl.push(new T.Vector3(f[0], f[1] + 0.03, f[2])); minY = Math.min(minY, f[1]);
+      [-c.W / 2, c.W / 2].forEach(function (o) { pts.push(new T.Vector3(f[0] - sn * o, f[1] + pr.cy(o), f[2] + cs * o)); });
+    });
+    var along = function (k) { return function (f) { return prs[f][k]; }; };
     if (layers.slab) add(loft(along('slab'), frames), COL.slab, !c.curved);
     if (layers.pave && prs[0].pave) add(loft(along('pave'), frames), COL.pave, false);
     if (layers.barrier) ['bl', 'br'].forEach(function (k) { if (prs[0][k]) add(loft(along(k), frames), COL.barrier, !c.curved); });
     if (layers.girder) c.girders.forEach(function (gd) {
       var hx = Math.sqrt(gd.d[0] * gd.d[0] + gd.d[2] * gd.d[2]) || 1, x = [-gd.d[2] / hx, 0, gd.d[0] / hx];
-      add(loft(c.sec.poly, [{ o: [gd.a.x, gd.a.y, gd.a.z], x: x, y: [0, 1, 0] }, { o: [gd.b.x, gd.b.y, gd.b.z], x: x, y: [0, 1, 0] }]), COL.girder, true);
+      add(loft(c.sec.poly, [{ o: gd.a, x: x, y: [0, 1, 0] }, { o: gd.b, x: x, y: [0, 1, 0] }]), COL.girder, true);
     });
     if (layers.xbeam) {   // 가로보 : 받침 위 + 지간 안 — 이웃한 두 거더의 복부 사이 (복부 높이만큼)
       var s = c.sec, top = -(s.Tt + s.Ht), bot = -(s.H - s.Tb - s.Hb), rect = [[-c.xthk / 2, bot], [c.xthk / 2, bot], [c.xthk / 2, top], [-c.xthk / 2, top]];
@@ -731,7 +598,7 @@
         var gs = c.girders.filter(function (q) { return q.span === k; }); if (gs.length < 2) return;
         var ts = [c.bo / gs[0].L, 1 - c.bo / gs[0].L]; for (var q = 1; q <= c.xmid; q++) ts.push(q / (c.xmid + 1));
         ts.forEach(function (t) {
-          var fr = gs.map(function (gd) { var hx = Math.sqrt(gd.d[0] * gd.d[0] + gd.d[2] * gd.d[2]) || 1, tt = clamp(t, 0, 1) * gd.L; return { o: [gd.a.x + gd.d[0] * tt, gd.a.y + gd.d[1] * tt, gd.a.z + gd.d[2] * tt], x: [gd.d[0] / hx, 0, gd.d[2] / hx], y: [0, 1, 0] }; });
+          var fr = gs.map(function (gd) { var hx = Math.sqrt(gd.d[0] * gd.d[0] + gd.d[2] * gd.d[2]) || 1, tt = clamp(t, 0, 1) * gd.L; return { o: [gd.a[0] + gd.d[0] * tt, gd.a[1] + gd.d[1] * tt, gd.a[2] + gd.d[2] * tt], x: [gd.d[0] / hx, 0, gd.d[2] / hx], y: [0, 1, 0] }; });
           add(loft(rect, fr), COL.xbeam, false);
         });
       });
@@ -740,8 +607,8 @@
     if (layers.align) {
       line(cl, COL.cl);
       c.sup.forEach(function (p) {
-        var abut = p.name.charAt(0) === 'A', col = abut ? COL.abut : COL.pier, a = c.pt(p.rel, -c.W / 2, 0.03), b = c.pt(p.rel, c.W / 2, 0.03);
-        line([V(a), V(b)], col); line([new T.Vector3(p.x, p.y - c.drop - c.sec.H, p.z), new T.Vector3(p.x, ground, p.z)], col);
+        var col = supCol(p);
+        line([V(p.lp), V(p.rp)], col); line([new T.Vector3(p.x, p.y - c.drop - c.sec.H, p.z), new T.Vector3(p.x, ground, p.z)], col);
         // 지점 이름은 구조물 위가 아니라 맨 아래 — 지점 선(교각 · 교대 자리) 아래 끝에 단다
         var sp = label(p.name, col); sp.scale.set(0.128, 0.048, 1); sp.position.set(p.x, ground - Math.max(1.0, c.L * 0.012), p.z); g.add(sp);
       });
@@ -781,7 +648,7 @@
     '.bb-win header{display:flex;align-items:center;gap:12px;padding:11px 16px;border-bottom:1px solid var(--hair);flex:0 0 auto}.bb-win header b{font-size:15px;color:#0f172a}.bb-win header span{flex:1;color:#64748b;font-size:12px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
     '.pvbtn{font:inherit;font-size:10.5px;font-weight:700;letter-spacing:.05em;color:#334155;background:#fff;border:1px solid var(--line);border-radius:6px;padding:5px 11px;cursor:pointer}.pvbtn:hover{background:#f1f5f9}' +
     '.bb-win-body{display:flex;gap:14px;padding:14px 16px 16px;min-height:0;flex:1 1 auto}' +
-    '.bb-fig{flex:1.25 1 0;min-width:0;background-color:#15181c;background-image:linear-gradient(#262b33 1px,transparent 1px),linear-gradient(90deg,#262b33 1px,transparent 1px);background-size:40px 40px;border:1px solid var(--line);border-radius:8px;overflow:hidden;display:flex;align-items:center;justify-content:center}.bb-fig svg{width:100%;height:100%;max-height:560px;display:block}' +
+    '.bb-fig{flex:1.25 1 0;min-width:0;background-color:#15181c;background-image:linear-gradient(#262b33 1px,transparent 1px),linear-gradient(90deg,#262b33 1px,transparent 1px);background-size:40px 40px;border:1px solid var(--line);border-radius:8px;overflow:hidden;display:flex;align-items:center;justify-content:center;position:relative;cursor:grab;touch-action:none;-webkit-user-select:none;user-select:none}.bb-fig.drag{cursor:grabbing}.bb-fig svg{display:block;flex:0 0 auto}' +
     '.bb-form{flex:1 1 0;min-width:300px;max-width:430px;overflow-y:auto;padding-right:4px}' +
     '.bb-card{border:1px solid var(--hair);border-radius:8px;padding:10px 12px;margin-bottom:10px}.bb-card h3{font-size:12.5px;margin:0 0 8px;color:#334155}.bb-card h3 small{font-weight:400;color:#94a3b8}' +
     '.bb-f{display:grid;grid-template-columns:128px minmax(0,1fr) 26px;align-items:center;gap:4px 8px;margin-bottom:6px}.bb-f span{color:#334155}.bb-f em{font-style:normal;color:#94a3b8;font-size:12px}' +
@@ -790,11 +657,13 @@
     '.bb-t{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}.bb-t th{background:#f1f5f9;padding:5px 6px;text-align:right;font-weight:600;color:#475569;white-space:nowrap;position:sticky;top:0}.bb-t td{padding:4px 6px;text-align:right;border-bottom:1px solid #f1f5f9;white-space:nowrap}' +
     '.bb-t th:first-child,.bb-t td:first-child{text-align:left}.bb-t td small{color:#94a3b8}.bb-sum{margin-top:8px;color:#475569;font-size:12px;line-height:1.5}.bb-scroll{max-height:230px;overflow:auto;border:1px solid #f1f5f9;border-radius:6px}' +
     '.bb-note{color:#94a3b8;font-size:11.5px;line-height:1.5;margin:4px 0 0}' +
+    '.bb-figbar{position:absolute;right:8px;bottom:8px;display:flex;align-items:center;gap:8px;cursor:default}.bb-figbar span{color:#64748b;font-size:10.5px}.bb-figbar button{font:inherit;font-size:11px;font-weight:600;color:#cbd5e1;background:rgba(30,36,44,.9);border:1px solid #475569;border-radius:6px;padding:4px 12px;cursor:pointer}.bb-figbar button:hover{background:#334155;color:#fff}' +
+    '.bb-stat{font-size:11.5px;color:#64748b;margin-left:4px;max-width:420px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bb-stat.err{color:#b45309;font-weight:600}' +
     // 선형 창 : 그림이 위에 꽉 차고 그 밑에 입력 표 (ALine 방식)
     '.bb-tabs{display:none;gap:6px;padding:10px 16px 0;flex:0 0 auto}.bb-win.stack .bb-tabs{display:flex}' +
     '.bb-tabs button{font:inherit;font-size:12px;font-weight:600;color:#475569;background:#fff;border:1px solid var(--line);border-radius:6px;padding:6px 16px;cursor:pointer}.bb-tabs button:hover{background:#f1f5f9}.bb-tabs button.on{background:var(--dim);border-color:var(--dim);color:#fff}' +
     '.bb-win.stack{width:min(1320px,97vw);height:min(860px,95vh);max-height:none}.bb-win.stack .bb-win-body{flex-direction:column;gap:10px;padding-top:10px}' +
-    '.bb-win.stack .bb-fig{order:1;flex:0 0 auto;height:clamp(250px,42vh,400px)}.bb-win.stack .bb-fig svg{max-height:none}.bb-win.stack .bb-form{order:2;flex:1 1 0;max-width:none;min-width:0;min-height:0;padding-right:2px}' +
+    '.bb-win.stack .bb-fig{order:1;flex:0 0 auto;height:clamp(250px,42vh,400px)}.bb-win.stack .bb-form{order:2;flex:1 1 0;max-width:none;min-width:0;min-height:0;padding-right:2px}' +
     '.bb-brbar{display:flex;flex-wrap:wrap;align-items:center;gap:7px 18px;border:1px solid var(--hair);border-radius:8px;padding:7px 12px;margin-bottom:8px;background:#f8fafc}.bb-brbar.plain{border:0;background:none;padding:0 0 2px}.bb-brbar b{color:#0f172a}.bb-hint{color:#94a3b8;font-size:11px}' +
     '.bb-in{display:inline-flex;align-items:center;gap:6px;color:#334155}.bb-in input,.bb-in select{border:1px solid var(--line);border-radius:6px;padding:4px 8px;font:inherit;width:104px;background:#fff}.bb-in select{width:auto}.bb-in.wide input{width:210px}.bb-in input:focus,.bb-in select:focus{outline:2px solid #bfdbfe;border-color:var(--dim)}.bb-in em{font-style:normal;color:#94a3b8;font-size:12px}' +
     '.bb-cols{display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap}.bb-col{flex:1 1 300px;min-width:0;border:1px solid var(--hair);border-radius:8px;padding:9px 11px}.bb-col.in{flex:0 1 auto}' +
@@ -808,7 +677,7 @@
 
   window.DARI3D = {
     model: model,
-    calc: calc,
+    result: function () { return C; },   // 서버가 마지막으로 준 계산 결과
     mount: function (rootId) {
       root = el(rootId); if (!root) return;
       var st = el('bbStyle'); if (!st) { st = document.createElement('style'); st.id = 'bbStyle'; document.head.appendChild(st); } st.textContent = CSS;
@@ -831,7 +700,7 @@
       root.addEventListener('input', function (ev) { if (ev.target && ev.target.id === 'bbName') { model.name = ev.target.value; save(); renderSide(); } else if (ev.target && ev.target.tagName === 'INPUT' && ev.target.type === 'text') onInput(ev); });
       root.addEventListener('change', function (ev) {
         var t = ev.target; if (!t) return;
-        if (t.id === 'bbFile') { var f = t.files && t.files[0]; if (!f) return; var rd = new FileReader(); rd.onload = function () { try { if (take(JSON.parse(String(rd.result)))) { var nm = el('bbName'); if (nm) nm.value = model.name; save(); if (editing) openEdit(editing); draw3d(true, refresh()); } } catch (e) { /* 읽을 수 없는 파일은 그대로 둔다 */ } }; rd.readAsText(f); return; }
+        if (t.id === 'bbFile') { var f = t.files && t.files[0]; if (!f) return; var rd = new FileReader(); rd.onload = function () { try { if (take(JSON.parse(String(rd.result)))) { var nm = el('bbName'); if (nm) nm.value = model.name; save(); FZ = {}; if (editing) openEdit(editing); ask(true, true); } } catch (e) { /* 읽을 수 없는 파일은 그대로 둔다 */ } }; rd.readAsText(f); return; }
         if (t.tagName === 'SELECT' || t.type === 'checkbox') onInput(ev);
       });
       root.addEventListener('keydown', function (ev) {
@@ -848,12 +717,25 @@
         var tx = (ev.clipboardData || window.clipboardData).getData('text'); if (!/[\t\n]/.test(String(tx).replace(/[\r\n]+$/, ''))) return;   // 한 칸짜리는 보통 붙여 넣기 그대로
         ev.preventDefault(); gridPaste(t, tx);
       });
-      renderSide(); fit();
+      //  그림 : 휠 = 확대(커서 자리 기준) · 끌기 = 옮기기 · 두 번 누르기 = 처음으로
+      var figDrag = null, figRaf = 0, figDraw = function () { if (figRaf) return; figRaf = window.requestAnimationFrame(function () { figRaf = 0; drawFig(); }); };
+      var inFig = function (ev) { var f = el('bbFig'); return editing && C && f && f.contains(ev.target) && !(ev.target.closest && ev.target.closest('.bb-figbar')) ? f : null; };
+      root.addEventListener('wheel', function (ev) {
+        var f = inFig(ev); if (!f) return; ev.preventDefault();
+        var r = f.getBoundingClientRect(), mx = ev.clientX - r.left - f.clientWidth / 2, my = ev.clientY - r.top - f.clientHeight / 2, v = zv(), z2 = clamp(v.z * (ev.deltaY > 0 ? 1 / 1.2 : 1.2), 1, 80), k = z2 / v.z;
+        FZ[figKey()] = { z: z2, tx: mx - (mx - v.tx) * k, ty: my - (my - v.ty) * k }; figDraw();
+      }, { passive: false });
+      root.addEventListener('pointerdown', function (ev) { var f = inFig(ev); if (!f || ev.button > 1) return; figDrag = { x: ev.clientX, y: ev.clientY }; f.classList.add('drag'); try { f.setPointerCapture(ev.pointerId); } catch (e) {} });
+      root.addEventListener('pointermove', function (ev) { if (!figDrag) return; var v = zv(); FZ[figKey()] = { z: v.z, tx: v.tx + ev.clientX - figDrag.x, ty: v.ty + ev.clientY - figDrag.y }; figDrag.x = ev.clientX; figDrag.y = ev.clientY; figDraw(); });
+      var figUp = function () { if (!figDrag) return; figDrag = null; var f = el('bbFig'); if (f) f.classList.remove('drag'); };
+      root.addEventListener('pointerup', figUp); root.addEventListener('pointercancel', figUp);
+      root.addEventListener('dblclick', function (ev) { if (inFig(ev)) { delete FZ[figKey()]; drawFig(); } });
+      C = null; askErr = ''; renderSide(); fit(); ask(true, true);
       loadThree(function (ok) {
         var msg = el('bbViewMsg');
         if (!ok) { if (msg) msg.textContent = '3D 를 불러오지 못했습니다 (three.js 를 받을 수 없음). 목록과 입력 창 · 그림은 그대로 쓸 수 있습니다.'; return; }
         if (msg) msg.parentNode.removeChild(msg);
-        init3d(); fit(); draw3d(true);
+        init3d(); fit(); draw3d(true);   // 서버 답이 먼저 와 있으면 바로 그린다
       });
     },
     //  다른 화면에 갔다 돌아왔을 때 — 크기를 다시 재고 한 번 그린다

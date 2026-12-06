@@ -38,7 +38,10 @@
     segments: SEG4('I2000'),
     girders: [{ name: 'GA', parts: PARTS5() }],
     girder: { type: 'GA', n: 5, spacing: 2.5, offset: 0, gap: 0.05, bearing: 0.35, xmid: 1, xthk: 300 },
-    deck: { slab: 240, haunch: 50, pave: 80, lw: 450, lh: 1000, rw: 450, rh: 1000 }
+    deck: { slab: 240, haunch: 50, pave: 80, lw: 450, lh: 1000, rw: 450, rh: 1000 },
+    //  하부 (2026-12-06, PIER 와 잇는 1단계) : 교각마다 형식 · 기초 윗면 높이.  bh = 거더 밑면 ~ 코핑 윗면 (받침 + 받침 콘크리트, mm)
+    sub: { bh: 300 },
+    piers: [{ type: 'T', fel: '' }, { type: 'T', fel: '' }]
   };
   var EXAMPLE = { name: '예제 — 곡선 3경간 (R 600 · 크로소이드)',
                   align: { axis: 'NE', sta0: 1000, bsta: 1200, spans: '35 + 45 + 35', width: 12.4,
@@ -47,14 +50,14 @@
                            sl: [{ sta: 1000, pct: -2 }, { sta: 1118, pct: -2 }, { sta: 1222, pct: -4 }, { sta: 1641, pct: -4 }, { sta: 1746, pct: -2 }, { sta: 1863, pct: -2 }],
                            sr: [{ sta: 1000, pct: -2 }, { sta: 1118, pct: -2 }, { sta: 1222, pct: 4 }, { sta: 1641, pct: 4 }, { sta: 1746, pct: -2 }, { sta: 1863, pct: -2 }] },
                   sections: [{ name: 'I2400', H: 2400, Bt: 1000, Tt: 180, Ht: 120, Tw: 220, Bb: 760, Tb: 240, Hb: 220 }], segments: SEG4('I2400'), girders: [{ name: 'GA', parts: PARTS5() }],
-                  girder: { type: 'GA', n: 6, spacing: 2.1, offset: 0, gap: 0.05, bearing: 0.4, xmid: 2, xthk: 300 }, deck: { slab: 240, haunch: 60, pave: 80, lw: 450, lh: 1000, rw: 450, rh: 1000 } };
-  var ALIGN_KEYS = ['ips', 'vips', 'sl', 'sr'], TOPS = ['sections', 'segments', 'girders'];
-  var ALIGN_ARR = { ips: ['x', 'y', 'R', 'A1', 'A2'], vips: ['sta', 'el', 'L'], sl: ['sta', 'pct'], sr: ['sta', 'pct'], sections: ['name', 'H', 'Bt', 'Tt', 'Ht', 'Tw', 'Bb', 'Tb', 'Hb'], segments: ['name', 'sec', 'v1', 'v2'], parts: ['seg', 'len'] };
-  var GROUPS = ['align', 'girder', 'deck'];
+                  girder: { type: 'GA', n: 6, spacing: 2.1, offset: 0, gap: 0.05, bearing: 0.4, xmid: 2, xthk: 300 }, deck: { slab: 240, haunch: 60, pave: 80, lw: 450, lh: 1000, rw: 450, rh: 1000 }, sub: { bh: 300 }, piers: [{ type: 'T', fel: 52 }, { type: 'multi', fel: 50 }] };
+  var ALIGN_KEYS = ['ips', 'vips', 'sl', 'sr'], TOPS = ['sections', 'segments', 'girders', 'piers'];
+  var ALIGN_ARR = { ips: ['x', 'y', 'R', 'A1', 'A2'], vips: ['sta', 'el', 'L'], sl: ['sta', 'pct'], sr: ['sta', 'pct'], sections: ['name', 'H', 'Bt', 'Tt', 'Ht', 'Tw', 'Bb', 'Tb', 'Hb'], segments: ['name', 'sec', 'v1', 'v2'], parts: ['seg', 'len'], piers: ['type', 'fel'] };
+  var GROUPS = ['align', 'girder', 'deck', 'sub'];
   var model = JSON.parse(JSON.stringify(DEF));
-  var layers = { align: true, girder: true, xbeam: true, slab: true, pave: true, barrier: true };
-  var LAYER_NAMES = [['align', '선형'], ['girder', '거더'], ['xbeam', '가로보'], ['slab', '바닥판'], ['pave', '포장'], ['barrier', '방호벽']];
-  var COL = { girder: '#eef2f6', xbeam: '#c9d2dd', slab: '#b9c3cf', pave: '#4b5563', barrier: '#dfe5ec', cl: '#f87171', abut: '#2dd4bf', pier: '#60a5fa' };
+  var layers = { align: true, girder: true, xbeam: true, slab: true, pave: true, barrier: true, sub: true };
+  var LAYER_NAMES = [['align', '선형'], ['girder', '거더'], ['xbeam', '가로보'], ['slab', '바닥판'], ['pave', '포장'], ['barrier', '방호벽'], ['sub', '하부']];
+  var COL = { girder: '#eef2f6', xbeam: '#c9d2dd', slab: '#b9c3cf', pave: '#4b5563', barrier: '#dfe5ec', cl: '#f87171', abut: '#2dd4bf', pier: '#60a5fa', sub: '#aeb7c2' };
   var folds = { sup: false, bear: true };
   var root = null, three = null, editing = null, atab = 'plan', gtab = 'sec', gcur = 0, cur = { sections: 0, segments: 0 };   // atab · gtab = 선형 · 거더 창의 탭, gcur = 고치는 거더 타입, cur = 그림에 보이는 줄
 
@@ -92,6 +95,8 @@
     if (!model.segments.length) model.segments = [{ name: 'SEG1', sec: model.sections[0].name, v1: '', v2: '' }];
     if (!model.girders.length) model.girders = [{ name: 'G1', parts: [] }];
     model.girders.forEach(function (g) { if (!g.parts.length) g.parts = [{ seg: model.segments[0].name, len: '' }]; });
+    if (!Array.isArray(model.piers)) model.piers = [];
+    var np = Math.max(0, spansOf(model.align.spans).length - 1); while (model.piers.length < np) model.piers.push({ type: 'T', fel: '' }); if (model.piers.length > np) model.piers.length = np;   // 교각 수는 지간 구성을 따른다
     gcur = clamp(gcur, 0, model.girders.length - 1); cur.sections = clamp(cur.sections, 0, model.sections.length - 1); cur.segments = clamp(cur.segments, 0, model.segments.length - 1);
   }
   function take(m) {   // 바깥에서 온 값(저장 · 파일 · 예제)을 모델에 — 아는 칸만 받는다
@@ -108,6 +113,7 @@
       var s1 = { name: 'SEC1' }; ALIGN_ARR.sections.slice(1).forEach(function (k) { s1[k] = prim(m.section[k]) === '' ? DEF.sections[0][k] : m.section[k]; });
       model.sections = [s1]; model.segments = [{ name: 'SEG1', sec: 'SEC1', v1: '', v2: '' }]; model.girders = [{ name: 'G1', parts: [{ seg: 'SEG1', len: '' }] }]; model.girder.type = 'G1';
     }
+    if (Array.isArray(m.piers)) model.piers = rowsFrom(m.piers, ALIGN_ARR.piers);
     ensure();
     if (typeof m.name === 'string') model.name = m.name.slice(0, 80);
     return true;
@@ -140,7 +146,53 @@
       x.send(JSON.stringify({ mode: 'dari3d', model: { align: model.align, sections: model.sections, segments: model.segments, girders: model.girders, girder: model.girder, deck: model.deck } }));
     } catch (e) { done(null, '서버에 물을 수 없습니다'); }
   }
-  function paint(fitView) { refresh(); draw3d(fitView); }
+  function paint(fitView) { ensure(); refresh(); draw3d(fitView); askPiers(); }
+
+  // ── 하부 : PIER 엔진(/pier/api.php, 비공개 macroPIER)을 불러 교각을 세운다 — 1단계 ─────────
+  //  DARI3D 는 지점마다 「형식 · 높이」만 정해서 PIER 에 3D 를 묻고, 받은 덩어리를 그 지점의 자리 · 방향에 놓는다.
+  //  교각의 치수는 PIER 화면의 형식별 처음 값 그대로다(아래 pierModel — bim_pier_dev.js 의 newPier · applyType 과 같은 값).
+  //  코핑 길이만 거더가 놓이는 폭에 맞춘다. 세부 치수 · 배근 · 도면은 PIER 화면의 일이고, 다음 단계에서 잇는다.
+  //  PIER 의 좌표 : x = 교축직각(오른쪽 +) · y = 교축 · z = 위, 원점 = 교각 중심의 기초 윗면, 단위 mm.
+  var PIER_API = '/pier/api.php', PIER_TYPES = [['T', 'T형'], ['multi', '다주식 (기둥 2)'], ['wall', '벽식'], ['none', '없음']], PM = {}, PWAIT = {};
+  function pierName(t) { for (var i = 0; i < PIER_TYPES.length; i++) if (PIER_TYPES[i][0] === t) return PIER_TYPES[i][1]; return PIER_TYPES[0][1]; }
+  function pierModel(type, half, topEL, fdnEL, ctrEL) {
+    var cp = { TLL: half, TLR: half, TB: 3000, THL: 1250, THU: 1250, HLL: 3000, HLR: 3000, HRL: 0, HRR: 0, HEL: 0, HER: 0, HLU: 0, HRU: 0, CR: 0, HD: 0, HW: 0, HS: 0, IHLA: 0, IHL: 0, IHH: 0, IHR: 0, IHSR: 0 }, cols;
+    var col = function (shape, sect, x) { return { shape: shape, CH: 8000, CL: x, ang: 0, hollow: false, sect: sect }; };
+    if (type === 'multi') { var m = Math.min(half * 2 * 0.2, 3000); cols = [col('circle', { D: 2500, tw: 250 }, -half + m), col('circle', { D: 2500, tw: 250 }, half - m)]; cp.HLL = cp.HLR = Math.min(1500, m); }
+    else if (type === 'wall') { var B = Math.max(3000, half * 2 - 4000); cols = [col('rect', { B: B, H: 2000, twl: 300, twr: 300, tf1: 300, tf2: 300, ha: 0, hb: 0 }, 0)]; cp.HLL = cp.HLR = Math.min(1500, (half * 2 - B) / 2); }
+    else { cols = [col('circle', { D: 2500, tw: 250 }, 0)]; cp.HLL = cp.HLR = Math.max(0, Math.min(3000, half - 1250 - 500)); }
+    return { name: 'P', el: { ctr: ctrEL, top: topEL, fdn: fdnEL }, coping: cp, colCount: cols.length, cols: cols, type: type === 'multi' ? 'multi' : (type === 'wall' ? 'wall' : 'T'), copeType: 'haunch', noCope: false,
+             portal: { n: 2, B: 2000, H: 2000, W: 6000 }, flare: { FH: 3000, BT: 5000 }, fdnType: 'spread', ped: { on: false, x: [], rows: 1, e: 600, B: 800, L: 800, H: 300 },
+             pile: { D: 1000, L: 12000, NX: 3, NY: 2, SX: 2500, SY: 2500 }, opt: { tip: false, round: false, groove: false }, _stash: {}, fdnMode: 'combined',
+             fdn: { BH: 2000, BLF: 2750, BRF: 2750, FF: 2750, FB: 2750, EFL: 150, EH: 100 }, bstep: { on: false, steps: [[0, 0], [-160, 0], [-160, 0], [-160, 0]] } };
+  }
+  //  교각 i (P1 = 0) : 놓일 자리와 PIER 에 보낼 모델.  코핑 윗면 = 그 지점 받침 가운데 가장 낮은 것 − bh
+  function pierPlan(c, i) {
+    var row = model.piers[i], p = c && c.sup[i + 1]; if (!row || !p || p.name.charAt(0) !== 'P') return null;
+    var type = String(row.type || 'T'), bh = clamp(num(model.sub.bh, 300), 0, 3000) / 1000, low = Infinity, far = 0;
+    c.bearings.forEach(function (b) { if (b.sup === p.name) low = Math.min(low, b.y); }); if (!isFinite(low)) low = p.y - c.drop - c.sec.H;
+    c.offs.forEach(function (o) { far = Math.max(far, Math.abs(o)); });
+    var top = low - bh, fdn = num(row.fel, NaN); if (!isFinite(fdn)) fdn = top - 10; if (fdn > top - 3) fdn = top - 3;   // 코핑(2.5 m)보다는 길게
+    var half = Math.round(clamp(far + 0.8, 1.5, 30) * 1000), r3 = function (v) { return Math.round(v * 1000) / 1000; };
+    var dx = p.rp[0] - p.lp[0], dz = p.rp[2] - p.lp[2], d = Math.sqrt(dx * dx + dz * dz) || 1;
+    return { name: p.name, type: type, sta: p.sta, x: p.x, z: p.z, rx: dx / d, rz: dz / d, top: top, fdn: fdn, half: half / 1000, off: type === 'none',
+             model: type === 'none' ? null : pierModel(type, half, r3(top), r3(fdn), r3(p.y)) };
+  }
+  function askPiers() {   // 아직 받지 않은 교각 3D 를 PIER 엔진에 묻는다 (같은 값은 한 번만)
+    if (!C) return;
+    model.piers.forEach(function (row, i) {
+      var pl = pierPlan(C, i); if (!pl || pl.off) return; var key = JSON.stringify(pl.model); if (PM[key] || PWAIT[key]) return;
+      PWAIT[key] = 1;
+      var done = function (mesh, err) { delete PWAIT[key]; PM[key] = mesh ? { T: mesh } : { err: err || 'PIER 엔진의 답을 읽지 못했습니다' }; draw3d(false); if (editing === 'sub') refresh(); else renderSide(); };
+      try {
+        var x = new XMLHttpRequest(); x.open('POST', PIER_API, true); x.setRequestHeader('Content-Type', 'application/json'); x.timeout = 40000;
+        x.onload = function () { var r = null; try { r = JSON.parse(x.responseText); } catch (e) {} done(r && r.ok && r.mesh && r.mesh.length ? r.mesh : null, r && r.error ? String(r.error) : (r ? '' : 'PIER 엔진 HTTP ' + x.status)); };
+        x.onerror = function () { done(null, 'PIER 엔진에 닿지 못했습니다'); }; x.ontimeout = function () { done(null, 'PIER 엔진이 제때 답하지 않았습니다'); };
+        x.send(JSON.stringify({ pier: pl.model, want: ['mesh'], labels: 'own' }));
+      } catch (e) { done(null, 'PIER 엔진에 물을 수 없습니다'); }
+    });
+  }
+  function pierGot(pl) { return pl && !pl.off ? PM[JSON.stringify(pl.model)] : null; }
 
   // ── 그리기용 외곽 ─────────────────────────────────────────────────────────
   //  바닥판 쪽 횡단 외곽들 (o = 중심에서 오른쪽 +, h = 노면 기준 높이). l · r = 그 자리의 왼쪽 · 오른쪽 편경사(서버가 준 값).
@@ -208,6 +260,8 @@
       c.offs.map(function (o, j) { var Ls = 0; c.girders.forEach(function (g) { if (g.j === j) Ls += g.L; }); return row('girder:lay', sw(COL.girder) + 'G' + (j + 1), (o >= 0 ? '+' : '') + f2(o), f2(Ls) + ' m'); }).join('') +
       row('girder:lay', sw(COL.xbeam) + '가로보', '지간마다 ' + (c.xmid + 2), Math.round(c.xthk * 1000) + ' mm'), 'girder');
     h += sect('bear', '받침', c.bearings.length, '하부로 넘길 값', c.bearings.slice().sort(function (p, q) { return p.sta - q.sta || p.o - q.o; }).map(function (b) { return row('girder:lay', '<i class="sw none"></i>' + b.sup + (b.side ? ' <small>' + b.side.charAt(0) + '</small>' : '') + ' · ' + b.g, staTxt(b.sta), 'EL ' + f3(b.y)); }).join(''), 'girder');
+    h += sect('sub', '하부 (교각)', model.piers.length, 'PIER 엔진으로 세운다', model.piers.map(function (r, i) { var pl = pierPlan(c, i); if (!pl) return ''; var got = pierGot(pl);
+      return row('sub', sw(COL.sub) + pl.name, pl.off ? '없음' : pierName(pl.type), pl.off ? '' : (got && got.err ? '오류' : (got ? '높이 ' + f2(pl.top - pl.fdn) : '받는 중…'))); }).join('') + row('sub', '<i class="sw none"></i>교대 A1 · A2', '아직 없음', ''));
     h += sect('deck', '바닥판 · 부대시설', null, '줄을 눌러 입력',
       row('deck', sw(COL.slab) + '슬래브', Math.round(c.deck.slab * 1000) + ' mm', '헌치 ' + Math.round(c.deck.haunch * 1000)) + row('deck', sw(COL.pave) + '포장', Math.round(c.deck.pave * 1000) + ' mm', '') +
       row('deck', sw(COL.barrier) + '방호벽 (왼쪽)', c.deck.lw ? Math.round(c.deck.lw * 1000) + '×' + Math.round(c.deck.lh * 1000) : '없음', '') + row('deck', sw(COL.barrier) + '방호벽 (오른쪽)', c.deck.rw ? Math.round(c.deck.rw * 1000) + '×' + Math.round(c.deck.rh * 1000) : '없음', ''), 'deck');
@@ -229,11 +283,13 @@
     sr: { name: function (i) { return i + 1; }, cols: [['sta', 'Station (m)'], ['pct', '편경사 (%)']], off: function () { return false; }, min: 1 },
     sections: { name: function (i) { return i + 1; }, cols: [['name', '이름', 'txt'], ['H', '높이 H'], ['Bt', '상부 플랜지 폭 Bt'], ['Tt', '상부 두께 Tt'], ['Ht', '상부 헌치 Ht'], ['Tw', '복부 두께 Tw'], ['Bb', '하부 플랜지 폭 Bb'], ['Tb', '하부 두께 Tb'], ['Hb', '하부 헌치 Hb']], off: function () { return false; }, min: 1 },
     segments: { name: function (i) { return i + 1; }, cols: [['name', '이름', 'txt'], ['sec', '단면 타입', 'sel:sections'], ['v1', '시작 단면의 변수', 'wide'], ['v2', '끝 단면의 변수 (비우면 시작과 같다)', 'wide']], off: function () { return false; }, min: 1 },
-    parts: { name: function (i) { return i + 1; }, cols: [['seg', '세그먼트', 'sel:segments'], ['len', '길이 (m)']], off: function () { return false; }, min: 1 }
+    parts: { name: function (i) { return i + 1; }, cols: [['seg', '세그먼트', 'sel:segments'], ['len', '길이 (m)']], off: function () { return false; }, min: 1 },
+    piers: { name: function (i) { return 'P' + (i + 1); }, cols: [['type', '형식', 'opt:pier'], ['fel', '기초 윗면 EL (m)']], off: function () { return false; }, min: 0, fixed: true }
   };
-  function rowsOf(arr) { return arr === 'sections' ? model.sections : arr === 'segments' ? model.segments : arr === 'parts' ? (model.girders[gcur] || model.girders[0]).parts : model.align[arr]; }
+  function rowsOf(arr) { return arr === 'piers' ? model.piers : arr === 'sections' ? model.sections : arr === 'segments' ? model.segments : arr === 'parts' ? (model.girders[gcur] || model.girders[0]).parts : model.align[arr]; }
   function cellHtml(arr, i, c, r, off) {   // 표의 한 칸 : 숫자 · 글자 · 고르기
     var at = ' data-g="rows" data-arr="' + arr + '" data-i="' + i + '" data-k="' + c[0] + '"', kind = c[2] || '';
+    if (kind === 'opt:pier') return '<select' + at + '>' + PIER_TYPES.map(function (q) { return '<option value="' + q[0] + '"' + (String(r[c[0]] || 'T') === q[0] ? ' selected' : '') + '>' + q[1] + '</option>'; }).join('') + '</select>';
     if (kind.indexOf('sel:') === 0) { var names = model[kind.slice(4)].map(function (q) { return String(q.name); }).filter(function (n) { return n !== ''; }), v = String(r[c[0]]); if (names.indexOf(v) < 0) names.unshift(v);
       return '<select' + at + '>' + names.map(function (n) { return '<option' + (n === v ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select>'; }
     return '<input type="text" spellcheck="false"' + (kind ? ' class="' + (kind === 'wide' ? 'l w' : 'l') + '"' : '') + at + ' value="' + esc(r[c[0]]) + '"' + (off ? ' disabled' : '') + '>';
@@ -242,7 +298,7 @@
     var G = GRID[arr], rows = rowsOf(arr), n = rows.length, h = '<table class="bb-g" data-grid="' + arr + '"><tr><th></th>' + G.cols.map(function (c) { return '<th>' + c[1] + '</th>'; }).join('') + '<th class="op"></th></tr>';
     rows.forEach(function (r, i) {
       h += '<tr><td class="nm">' + G.name(i, n) + '</td>' + G.cols.map(function (c) { return '<td>' + cellHtml(arr, i, c, r, G.off(i, n, c[0])) + '</td>'; }).join('') +
-           '<td class="op"><button type="button" data-rowadd="' + arr + ':' + i + '" title="아래에 줄 추가">+</button><button type="button" data-rowdel="' + arr + ':' + i + '" title="이 줄 삭제"' + (n <= G.min ? ' disabled' : '') + '>−</button></td></tr>';
+           (G.fixed ? '<td class="op"></td></tr>' : '') + (G.fixed ? '' : '<td class="op"><button type="button" data-rowadd="' + arr + ':' + i + '" title="아래에 줄 추가">+</button><button type="button" data-rowdel="' + arr + ':' + i + '" title="이 줄 삭제"' + (n <= G.min ? ' disabled' : '') + '>−</button></td></tr>');
     });
     return h + '</table>';
   }
@@ -294,6 +350,12 @@
         '<div class="bb-brbar"><b>거더 끝 · 가로보</b>' + cell('gap', '지점 중심 ~ 거더 끝', 'm') + cell('bearing', '거더 끝 ~ 받침 중심', 'm') + cell('xmid', '지간 안 가로보', '개') + cell('xthk', '가로보 두께', 'mm') + '</div>' +
         '<div class="bb-cols">' + col('거더 <small>계산값 — 지간마다 곧은 단순보</small>', '<div data-out="gsum"></div>') + col('받침표 <small>하부로 넘길 값</small>', '<div data-out="bear"></div>') + '</div>';
       return '<div class="bb-cols">' + col('단면 타입 <small>I형 · T형(상부 플랜지를 넓힌 것). 치수 mm — 예시값이며 표준도 값이 아니다</small>', grid('sections'), 'in') + col('단면 값 <small>계산값</small>', '<div data-out="secrep"></div>') + '</div>';
+    } },
+    sub: { title: '하부 (교각)', sub: 'Substructure — 지점마다 교각 형식과 기초 높이를 정하면 PIER 엔진이 3D 를 만들어 그 자리에 세운다 (1단계)', fig: 'subfig', stack: true, form: function () {
+      var col = function (title, body, cls) { return '<div class="bb-col' + (cls ? ' ' + cls : '') + '"><h3>' + title + '</h3>' + body + '</div>'; };
+      return '<div class="bb-brbar"><b>받침</b><label class="bb-in"><span>거더 밑면 ~ 코핑 윗면</span><input type="text" spellcheck="false" data-g="sub" data-k="bh" value="' + esc(model.sub.bh) + '"><em>mm</em></label><span class="bb-hint">받침 + 받침 콘크리트 높이 — 코핑 윗면 = 그 지점에서 가장 낮은 받침 − 이 값</span></div>' +
+        '<div class="bb-cols">' + col('교각 <small>형식 · 기초 윗면 높이 (비우면 코핑 윗면에서 10 m 아래)</small>', grid('piers'), 'in') + col('계산값', '<div data-out="subrep"></div>') + '</div>' +
+        '<p class="bb-note">교각의 치수는 PIER 화면의 형식별 처음 값이고, 코핑 길이만 거더가 놓이는 폭에 맞춘다. 세부 치수 · 배근 · 도면은 PIER 화면에서 한다 — 그것을 여기로 잇는 것은 다음 단계다. 교대(A1 · A2)는 아직 없다.</p>';
     } },
     deck: { title: '바닥판 · 부대시설', sub: 'Deck · barriers — 선형을 따라간다. 계획고는 포장 윗면(중심선)', fig: 'xsec', form: function () {
       return card('바닥판', field('deck', 'slab', '슬래브 두께', 'mm') + field('deck', 'haunch', '거더 위 헌치', 'mm', '슬래브 밑면 ~ 거더 윗면 (거더 끝에서)') + field('deck', 'pave', '포장 두께', 'mm')) +
@@ -467,6 +529,34 @@
       if (gtab === 'gt') return figGirder(c, W, H);
       var ms = model.sections[cur.sections] || model.sections[0], qs = find(c.types.sec, ms.name) || c.types.sec[0], s = c.polys[qs.i];
       return svg(W, H, drawSec(s, W / 2, H / 2, Math.min((W - 300) / Math.max(s.Bt, s.Bb), (H - 100) / s.H), Z, true) + sT(14, 20, '단면 타입 ' + esc(qs.name), { c: DIM }));
+    },
+    subrep: function (c) {
+      var h = '<table class="bb-t"><tr><th>교각</th><th>측점</th><th>형식</th><th>코핑 윗면 EL (m)</th><th>기초 윗면 EL (m)</th><th>높이 (m)</th><th>코핑 길이 (m)</th><th>3D</th></tr>';
+      model.piers.forEach(function (r, i) { var pl = pierPlan(c, i); if (!pl) return; var got = pierGot(pl);
+        h += '<tr><td><b>' + pl.name + '</b></td><td>' + staTxt(pl.sta) + '</td><td>' + (pl.off ? '없음' : pierName(pl.type)) + '</td>' + (pl.off ? '<td colspan="5" style="text-align:center;color:#94a3b8">세우지 않는다</td>' : '<td>' + f3(pl.top) + '</td><td>' + f3(pl.fdn) + '</td><td>' + f3(pl.top - pl.fdn) + '</td><td>' + f3(pl.half * 2) + '</td><td>' + (got ? (got.err ? esc(got.err) : '받음 (' + got.T.length / 9 + ' 면)') : '받는 중…') + '</td>') + '</tr>'; });
+      if (!model.piers.length) h += '<tr><td colspan="8" style="text-align:center;color:#94a3b8">지간이 하나라 교각이 없다</td></tr>';
+      return h + '</table><div class="bb-sum">높이 = 기초 윗면 ~ 코핑 윗면. 코핑 길이 = 가장 바깥 거더 + 0.8 m 씩. 기초 윗면이 코핑 윗면에서 3 m 안쪽이면 3 m 아래로 둔다.</div>';
+    },
+    subfig: function (c, W, H) {   // 옆에서 본 교량 — 상부와 교각 (같은 축척)
+      var Z = zmap(W, H), plans = [], y1 = -Infinity, y0 = Infinity, g = '';
+      model.piers.forEach(function (r, i) { var pl = pierPlan(c, i); if (pl) plans.push(pl); });
+      if (!c.L) return svg(W, H, sT(W / 2, H / 2, '지간 구성을 넣으세요', { a: 'middle', s: 13 }));
+      c.sup.forEach(function (p) { y1 = Math.max(y1, p.y); y0 = Math.min(y0, p.y - c.drop - c.sec.H); }); plans.forEach(function (pl) { if (!pl.off) y0 = Math.min(y0, pl.fdn - 2.1); });
+      y1 += 1.6; y0 -= 1.2;
+      var s0 = c.bsta - 5, s1 = c.bsta + c.L + 5, K = Math.min((W - 120) / (s1 - s0), (H - 96) / (y1 - y0));
+      var X = function (st) { return Z.X(60 + ((W - 120) - (s1 - s0) * K) / 2 + (st - s0) * K); }, Y = function (y) { return Z.Y(54 + ((H - 96) - (y1 - y0) * K) / 2 + (y1 - y) * K); };
+      var top = c.sup.map(function (p) { return [X(p.sta), Y(p.y)]; }), mid = c.sup.map(function (p) { return [X(p.sta), Y(p.y - c.drop)]; }), bot = c.sup.map(function (p) { return [X(p.sta), Y(p.y - c.drop - c.sec.H)]; });
+      g += sP(mid.concat(bot.slice().reverse()), INK, 1.2, null, FILL) + sP(top.concat(mid.slice().reverse()), INK, 1.2, null, 'rgba(185,195,207,0.30)');   // 거더 · 바닥판
+      plans.forEach(function (pl) {
+        var x = pl.sta, col = COL.pier; if (pl.off) { g += sL(X(x), Y(y1 - 1.6), X(x), Y(y0 + 1.2), col, 1, '4 4') + sT(X(x), Y(y0 + 1.2) + 14, pl.name + ' — 없음', { c: col, s: 11, a: 'middle' }); return; }
+        var cd = pl.type === 'wall' ? 2.0 : 2.5, fh = 2.75 + cd / 2 + 0.15, box = function (a, b, ya, yb, fill) { return sP([[X(x - a), Y(ya)], [X(x + b), Y(ya)], [X(x + b), Y(yb)], [X(x - a), Y(yb)]], '#cbd5e1', 1.2, null, fill); };
+        g += box(fh, fh, pl.fdn, pl.fdn - 2.0, 'rgba(148,163,184,0.22)') + box(cd / 2, cd / 2, pl.top - 2.5, pl.fdn, 'rgba(148,163,184,0.30)') + box(1.5, 1.5, pl.top, pl.top - 2.5, 'rgba(148,163,184,0.38)');
+        g += sT(X(x), Y(pl.fdn - 2.0) + 16, pl.name + ' · ' + pierName(pl.type), { c: col, s: 11.5, b: 1, a: 'middle' }) + sT(X(x + 1.5) + 6, Y(pl.top) + 12, 'EL ' + f2(pl.top), { s: 10.5, c: DIM }) + sT(X(x + fh) + 6, Y(pl.fdn) + 4, 'EL ' + f2(pl.fdn), { s: 10.5, c: DIM }) +
+             sL(X(x - cd / 2) - 12, Y(pl.top), X(x - cd / 2) - 12, Y(pl.fdn), DIM, 1) + sT(X(x - cd / 2) - 16, (Y(pl.top) + Y(pl.fdn)) / 2 + 4, f2(pl.top - pl.fdn), { s: 10.5, a: 'end' });
+      });
+      [c.sup[0], c.sup[c.sup.length - 1]].forEach(function (p) { g += sL(X(p.sta), Y(p.y - c.drop - c.sec.H), X(p.sta), Y(y0 + 1.2), COL.abut, 1, '4 4') + sT(X(p.sta), Y(y0 + 1.2) + 14, p.name + ' — 교대는 아직 없음', { c: COL.abut, s: 11, a: 'middle' }); });
+      c.sup.forEach(function (p) { g += sT(X(p.sta), Y(p.y) - 8, staTxt(p.sta), { s: 10, c: DIM, a: 'middle' }); });
+      return svg(W, H, g + sT(14, 20, '옆에서 본 교량 (가로 · 세로 같은 축척) — 교각의 모양은 대강이고, 실제 덩어리는 3D 에 있다', { c: DIM }));
     },
     xsec: function (c, W, H) {   // 횡단면 (바닥판 · 포장 · 방호벽 · 거더) — 교량 시점(A1)의 편경사로
       var pr = outlines(c, c.sup[0].el, c.sup[0].er), s = c.sec, Wd = c.W, Z = zmap(W, H), top = Math.max(c.deck.lh, c.deck.rh) + 0.25, bot = c.drop + s.H + Math.abs(pr.cy(Wd / 2)) + 0.45, K = Math.min((W - 60) / Wd, (H - 70) / (top + bot));
@@ -710,7 +800,16 @@
         });
       });
     }
-    var ground = minY - c.drop - c.sec.H - Math.max(5, c.L * 0.06);
+    //  하부 : PIER 엔진이 준 삼각형(mm, 교각 중심 · 기초 윗면이 원점)을 그 지점의 자리 · 방향에 놓는다
+    var subs = [], subMin = Infinity;
+    if (layers.sub) model.piers.forEach(function (row, i) {
+      var pl = pierPlan(c, i), got = pierGot(pl); if (!got || !got.T) return;
+      var M = got.T, pos = new Float32Array(M.length);
+      for (var k = 0; k < M.length; k += 3) { var mx = M[k] / 1000, my = M[k + 1] / 1000; pos[k] = pl.x + pl.rx * mx + pl.rz * my; pos[k + 1] = pl.fdn + M[k + 2] / 1000; pos[k + 2] = pl.z + pl.rz * mx - pl.rx * my; subMin = Math.min(subMin, pos[k + 1]); }
+      subs.push(pos);
+    });
+    var ground = minY - c.drop - c.sec.H - Math.max(5, c.L * 0.06); if (isFinite(subMin)) ground = Math.min(ground, subMin - 1);
+    subs.forEach(function (pos) { var geo = new T.BufferGeometry(); geo.setAttribute('position', new T.BufferAttribute(pos, 3)); geo.computeVertexNormals(); add(geo, COL.sub, true); });
     if (layers.align) {
       line(cl, COL.cl);
       c.sup.forEach(function (p) {
@@ -816,7 +915,7 @@
         var t = ev.target;
         if (ev.key === 'Enter' && t && t.getAttribute && t.getAttribute('data-arr')) {   // 표 : Enter = 아래 칸, 마지막 줄이면 줄을 하나 붙인다
           ev.preventDefault(); var arr = t.getAttribute('data-arr'), i = +t.getAttribute('data-i'), k = t.getAttribute('data-k'), rows = rowsOf(arr);
-          if (i + 1 >= rows.length) { rows.push(blankRow(arr, rows[i])); regrid([arr, i + 1, ALIGN_ARR[arr][0]]); }
+          if (i + 1 >= rows.length) { if (GRID[arr].fixed) return; rows.push(blankRow(arr, rows[i])); regrid([arr, i + 1, ALIGN_ARR[arr][0]]); }
           else { var nx = el('bbForm').querySelector('[data-arr="' + arr + '"][data-i="' + (i + 1) + '"][data-k="' + k + '"]'); if (nx && !nx.disabled) { nx.focus(); nx.select(); } }
         }
       });

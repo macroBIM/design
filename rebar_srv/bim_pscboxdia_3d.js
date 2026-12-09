@@ -18,6 +18,7 @@
         diaT    : 600                 격벽 두께
         trebar  : [{id, dia, pts:[[x,y],…]}]   안착이 끝난 가로철근 (2D 폴리라인)
         lrebar  : [{id, dia, x, y}]            안착이 끝난 세로철근 (점)
+        embeds  : [{x, y, w, h}]               단면에서 사각으로 보이는 매입물 (세로로 선 관) — 없어도 된다
         treCtc  : 150                 가로철근을 z 로 복제할 간격
       })
 
@@ -186,6 +187,20 @@ function render_pscboxdia_3d(hostId, cfg) {
         }), h.dia || 25, matH, 0xc084fc));
     });
     world.add(gH);
+
+    /* ── 매입물 (2026-12-09) ─────────────────────────────────────────
+       embeds : [{ x, y, w, h }]  단면에서 사각으로 보이는 매입물 — 슬래브를 위아래로 꿰뚫는 관 · 슬리브.
+       단면의 사각 (폭 w · 높이 h) 은 **세로로 선 둥근 관**을 자른 모양이므로, 3D 에서는 두께 가운데(z = 0)에
+       지름 w · 높이 h 인 세운 원통으로 그린다. 2D 의 덕트 색(분홍)과 같게. */
+    var embMat = new THREE.MeshStandardMaterial({ color: 0xff61e6, transparent: true, opacity: 0.55, roughness: 0.6, side: THREE.DoubleSide });
+    (cfg.embeds || []).forEach(function (em) {
+        if (!(em.w > 0) || !(em.h > 0)) return;
+        var cyl = new THREE.Mesh(new THREE.CylinderGeometry(em.w / 2 * MM, em.w / 2 * MM, em.h * MM, 32, 1, false), embMat);
+        cyl.position.set(em.x * MM, em.y * MM, 0);
+        world.add(cyl);
+        var ed = new THREE.LineSegments(new THREE.EdgesGeometry(cyl.geometry, 30), new THREE.LineBasicMaterial({ color: 0xff9ff0 }));
+        ed.position.copy(cyl.position); world.add(ed);
+    });
 
     (cfg.lrebar || []).forEach(function (rb) {
         gL.add(pscboxdia3d_bar([

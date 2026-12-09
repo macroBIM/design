@@ -58,7 +58,7 @@
   var SEG_DEF = 20000, DIA_DEF = 2000;
   //  3D 뷰 모듈(공개, 엔진 없음 — 서버 2D 결과를 교축 z 로 편다). jsDelivr 로 받는다.
   //  호스트 페이지가 window.PSC_BASE(= 커밋 고정 jsDelivr 베이스)를 주면 3D 모듈도 같은 버전으로.
-  var MOD3D = 'https://macrobim.github.io/design/rebar_srv/bim_pscboxdia_3d.js';
+  var MOD3D = 'https://macrobim.github.io/design/rebar_srv/bim_pscboxdia_3d.js?v=20261209';   // 모듈을 고치면 올린다 (Pages 캐시 10분)
   //  I/T 표준 단면 (서버 카탈로그 키) — 그리기용 이름표만
   var GIRDERS = [['AASHTO_IV', 'AASHTO Type IV (I)'], ['AASHTO_III', 'AASHTO Type III (I)'],
                  ['FDOT_FIB36', 'FDOT FIB-36 (T 벌브, 표준도)'], ['FDOT_FIB54', 'FDOT FIB-54 (T 벌브, 표준도)'], ['FDOT_FIB72', 'FDOT FIB-72 (T 벌브, 표준도)'], ['FDOT_FIB96', 'FDOT FIB-96 (T 벌브, 표준도)']];
@@ -839,10 +839,17 @@
     var lre = [];
     (data.lbars2d || []).forEach(function (b) { (b.dots || []).forEach(function (p) { lre.push({ id: b.id, dia: b.dia, x: p[0], y: p[1] }); }); });
     var hoops = (data.hoops || []).map(function (h) { return { plane: h.plane, at: h.at, pts: h.pts, dia: h.dia }; });
+    //  사각 매입물(슬래브를 꿰뚫는 관 · 슬리브) — 3D 에서는 세운 원통으로. 장이 없는(field off) 것은 뺀다
+    var embeds = [];
+    (sec.ducts || []).forEach(function (d) {
+      if (d.shape === 'circ' || !d.pts || d.pts.length < 3 || d.field === false) return;
+      var x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity; d.pts.forEach(function (q) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); });
+      embeds.push({ x: (x0 + x1) / 2, y: (y0 + y1) / 2, w: x1 - x0, h: y1 - y0 });
+    });
     return {
       outer: sec.outer || [], cells: sec.cells || [], openings: sec.openings || [],
       segLen: SEG_DEF, diaT: DIA_DEF, treCtc: 150,
-      trebar: tre, lrebar: lre, hoops: hoops
+      trebar: tre, lrebar: lre, hoops: hoops, embeds: embeds
     };
   }
   function draw3D(data) {

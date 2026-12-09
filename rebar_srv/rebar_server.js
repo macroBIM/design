@@ -1118,12 +1118,26 @@
       });
       ph.push({ kind: 'join', bi: bi, t0: t, dur: JOIN }); t += JOIN;
     });
+    //  종방향 줄 (2026-12-09 — 움직임이 눈에 보이게) :
+    //   · 풀이는 같은 자리로 되돌아가 다시 푸는 구간이 있다(바깥 반복). 화면에서는 **되돌아간 구간을 잘라** 한 방향으로만 간다.
+    //   · 걸음마다 시간을 따로 준다 — 움직인 거리에 비례(짧아도 0.3초, 길어도 2.2초) + 걸음 사이에 잠깐 멈춤. 한 줄은 길어도 10초.
+    //   · 시작 자리(점선) · 지나온 길(주황 선) · 지금 움직이는 철근(주황 + 빛무리) · 가는 곳(주황 점선 고리)을 그린다 — render 쪽.
+    var sameFr = function (A, B) { if (A.length !== B.length) return false; for (var i = 0; i < A.length; i++) if (Math.abs(A[i][0] - B[i][0]) > 0.6 || Math.abs(A[i][1] - B[i][1]) > 0.6) return false; return true; };
     (proc.long || []).forEach(function (g, gi) {
-      //  줄 전체의 풀이 반복점(서버 path)이 있으면 그것을, 없으면 시작 → 결과만. 장면 사이 시간 = 움직인 거리에 비례.
-      var fb = finalL[g.id], fr = (g.path && g.path.length > 1 && fb && g.path[0].length === (fb.dots || []).length) ? g.path : null, cum = [0];
-      if (fr) { var tot = 0, w = []; for (var i = 1; i < fr.length; i++) { var d = 0; for (var j = 0; j < fr[i].length; j++) d += Math.abs(fr[i][j][0] - fr[i - 1][j][0]) + Math.abs(fr[i][j][1] - fr[i - 1][j][1]); w.push(d); tot += d; } var acc = 0; w.forEach(function (d) { acc += d + tot * 0.04 + 0.01; cum.push(acc); }); }
-      var dur = fr ? Math.max(LONG, Math.min(2600, 500 + fr.length * 110)) : LONG;
-      ph.push({ kind: 'long', gi: gi, t0: t, dur: dur, fr: fr, cum: cum }); t += dur;
+      var fb = finalL[g.id], to = fb ? (fb.dots || []) : [], raw = (g.path && g.path.length > 1 && to.length && g.path[0].length === to.length) ? g.path : null;
+      if (!raw && g.from && to.length && g.from.length === to.length) raw = [g.from, to];
+      var fr = null, idx = [], seg = [];
+      if (raw) {
+        fr = [];
+        for (var i = 0; i < raw.length; i++) { var jj = i; for (var k = raw.length - 1; k > i; k--) if (sameFr(raw[i], raw[k])) { jj = k; break; } fr.push(raw[jj]); idx.push(jj); i = jj; }
+        if (sameFr(fr[fr.length - 1], to)) fr[fr.length - 1] = to; else { fr.push(to); idx.push(raw.length - 1); }   // 끝은 결과 자리 그대로
+        var acc = 0, PAUSE = 180;
+        for (var m = 1; m < fr.length; m++) { var mx = 0, nmv = 0; for (var b = 0; b < fr[m].length; b++) { var d = Math.sqrt(Math.pow(fr[m][b][0] - fr[m - 1][b][0], 2) + Math.pow(fr[m][b][1] - fr[m - 1][b][1], 2)); if (d > mx) mx = d; if (d > 0.6) nmv++; }
+          var du = Math.max(300, Math.min(2200, 500 + 25 * mx)); seg.push({ t0: acc, dur: du, mx: mx, n: nmv }); acc += du + PAUSE; }
+        var sc = acc > 10000 ? 10000 / acc : 1; seg.forEach(function (q) { q.t0 *= sc; q.dur *= sc; }); acc *= sc;
+      }
+      var dur = fr ? Math.max(LONG, acc) : LONG;
+      ph.push({ kind: 'long', gi: gi, t0: t, dur: dur, fr: fr, idx: idx, seg: seg }); t += dur;
     });
     var total = t, speed = total > 24000 ? total / 24000 : 1;   // 철근이 많으면 전체 24초 안에
     var ghost = function (pts) { barLayer.add(new Konva.Line({ points: pts, stroke: 'rgba(255,255,255,0.55)', strokeWidth: 1, dash: [6, 5] })); };
@@ -1140,6 +1154,12 @@
     function drawHud() {
       if (!hud || !hud.J || !hud.J.length) return;
       var J = hud.J, S = hud.S || [], k = Math.max(0, Math.min(J.length - 1, hud.k)), W = 250, H = 132, x0 = stage.width() - W - 12, y0 = 40;
+      //  판은 지금 움직이는 철근에서 가장 먼 구석에 둔다 — 움직임을 가리지 않게 (단계마다 한 번 정한다)
+      if (hud.ph && hud.at) {
+        if (!hud.ph._hud) { var best = null; [[stage.width() - W - 12, 40], [12, 40], [stage.width() - W - 12, stage.height() - H - 40], [12, stage.height() - H - 40]].forEach(function (c) {
+            var d = Math.pow(c[0] + W / 2 - hud.at[0], 2) + Math.pow(c[1] + H / 2 - hud.at[1], 2); if (!best || d > best.d * 1.05) best = { d: d, c: c }; }); hud.ph._hud = best.c; }
+        x0 = hud.ph._hud[0]; y0 = hud.ph._hud[1];
+      }
       barLayer.add(new Konva.Rect({ x: x0, y: y0, width: W, height: H, fill: 'rgba(15,23,42,0.82)', stroke: 'rgba(255,255,255,0.35)', strokeWidth: 1, cornerRadius: 6 }));
       barLayer.add(new Konva.Text({ x: x0 + 10, y: y0 + 8, text: hud.title, fontSize: 12, fill: '#cbd5e1', width: W - 20 }));
       barLayer.add(new Konva.Text({ x: x0 + 10, y: y0 + 25, text: 'J = ' + fJ(J[k]), fontSize: 21, fontStyle: 'bold', fill: '#fde047' }));
@@ -1171,24 +1191,43 @@
           if (J && now >= J.t0 && fin && fin.pts && fin.pts[p.k + 1]) { q = lerp4(q, segOf(fin.pts, p.k), Math.min(1, (now - J.t0) / J.dur)); cap = b.id + ' — 조각들을 꺾임점에서 잇는다'; }
           addBar(seg4(q), b.dia, T, active ? '#FFB020' : TRE_COLOR, active ? 0.35 : 0);
           if (active) { cap = b.id + ' · 조각 ' + (p.label || (p.k + 1)) + ' — 시작 자리 → 면 (반복 ' + (p.iter || 0) + '회' + ((p.rest && p.rest.length) ? ' · 앉은 면 ' + p.rest[0] : '') + ')';
-            if (p.J && p.J.length) hud = { title: b.id + ' · 조각 ' + (p.label || (p.k + 1)), J: p.J, S: p.S, k: (p.k0 || 0) + (p._k || 0) }; }
+            if (p.J && p.J.length) { var e0 = seg4(p.path[0]), e1 = seg4(p.path[p.path.length - 1]); hud = { title: b.id + ' · 조각 ' + (p.label || (p.k + 1)), J: p.J, S: p.S, k: (p.k0 || 0) + (p._k || 0), ph: p, at: [(e0[0] + e0[2] + e1[0] + e1[2]) / 4, (e0[1] + e0[3] + e1[1] + e1[3]) / 4] }; } }
         });
       });
       (proc.long || []).forEach(function (g, gi) {
         var p = null; ph.forEach(function (x) { if (x.kind === 'long' && x.gi === gi) p = x; }); if (!p || now < p.t0) return;
-        var fb = finalL[g.id], to = fb ? fb.dots : null, f = Math.min(1, (now - p.t0) / p.dur), r = Math.max(1.2, T.s * (g.dia || 13) / 2);
+        var fb = finalL[g.id], to = fb ? fb.dots : null, r = Math.max(1.2, T.s * (g.dia || 13) / 2);
         if (!to) return;
-        var from = p.fr ? p.fr[0] : (g.from || []);
-        if (f < 1) { cap = g.id + ' (종방향 ' + to.length + '개) — 시작 자리 → 결과' + (p.fr ? ' (반복점 ' + p.fr.length + '개)' : ''); from.forEach(function (q) { var c0 = T(q); barLayer.add(new Konva.Circle({ x: c0[0], y: c0[1], radius: r, stroke: 'rgba(255,255,255,0.6)', strokeWidth: 1, dash: [3, 3] })); }); }
-        var cur = null;
-        if (p.fr && f < 1) { var c2 = p.cum, x = f * c2[c2.length - 1], k = 1; while (k < c2.length - 1 && c2[k] < x) k++; var ff = (x - c2[k - 1]) / Math.max(c2[k] - c2[k - 1], 1e-9), A = p.fr[k - 1], B = p.fr[k];
-          if (g.J && g.J.length === p.fr.length) hud = { title: g.id + ' · 종방향 ' + to.length + '개 한 줄', J: g.J, S: g.S, k: ff >= 0.999 ? k : k - 1 }; cur = A.map(function (a, i) { return [a[0] + (B[i][0] - a[0]) * ff, a[1] + (B[i][1] - a[1]) * ff]; }); }
-        to.forEach(function (q, i) { var a = (g.from && g.from[i]) ? g.from[i] : q, c = cur ? T(cur[i]) : T([a[0] + (q[0] - a[0]) * f, a[1] + (q[1] - a[1]) * f]); barLayer.add(new Konva.Circle({ x: c[0], y: c[1], radius: r, fill: '#FFD700', stroke: '#B8860B', strokeWidth: Math.max(0.6, r * 0.18) })); });
+        var gold = function (c) { barLayer.add(new Konva.Circle({ x: c[0], y: c[1], radius: r, fill: '#FFD700', stroke: '#B8860B', strokeWidth: Math.max(0.6, r * 0.18) })); };
+        if (!p.fr) { to.forEach(function (q) { gold(T(q)); }); return; }
+        var fr = p.fr, tau = now - p.t0, done = tau >= p.dur, k = fr.length - 1, ff = 1;
+        if (!done) { k = 1; while (k < p.seg.length && tau >= p.seg[k].t0) k++; var sg = p.seg[k - 1], f0 = Math.max(0, Math.min(1, (tau - sg.t0) / sg.dur)); ff = f0 * f0 * (3 - 2 * f0); }   // 천천히 떠나 천천히 선다
+        var A = fr[k - 1], B = fr[k], cur = A.map(function (a, i) { return [a[0] + (B[i][0] - a[0]) * ff, a[1] + (B[i][1] - a[1]) * ff]; });
+        //  시작 자리 (점선) — 끝날 때까지 남긴다
+        fr[0].forEach(function (q) { var c0 = T(q); barLayer.add(new Konva.Circle({ x: c0[0], y: c0[1], radius: r, stroke: 'rgba(255,255,255,0.6)', strokeWidth: 1, dash: [3, 3] })); });
+        //  지나온 길 (주황 선) — 시작 자리 → … → 지금 자리
+        cur.forEach(function (q, i) { var pts = [], len = 0, last = null;
+          for (var m = 0; m < k; m++) { var c1 = T(fr[m][i]); if (last) len += Math.abs(c1[0] - last[0]) + Math.abs(c1[1] - last[1]); pts.push(c1[0], c1[1]); last = c1; }
+          var c2 = T(q); len += Math.abs(c2[0] - last[0]) + Math.abs(c2[1] - last[1]); pts.push(c2[0], c2[1]);
+          if (len > 1.5) barLayer.add(new Konva.Line({ points: pts, stroke: 'rgba(255,176,32,0.85)', strokeWidth: Math.max(1.6, r * 0.38), lineCap: 'round', lineJoin: 'round' })); });
+        //  철근 — 지금 움직이는 것은 주황 + 빛무리, 가는 곳에는 점선 고리
+        cur.forEach(function (q, i) { var c = T(q), mv = !done && (Math.abs(B[i][0] - A[i][0]) > 0.6 || Math.abs(B[i][1] - A[i][1]) > 0.6);
+          if (!mv) { gold(c); return; }
+          var cb = T(B[i]); barLayer.add(new Konva.Circle({ x: cb[0], y: cb[1], radius: r + 2.5, stroke: '#FFB020', strokeWidth: 1.6, dash: [4, 3] }));
+          barLayer.add(new Konva.Circle({ x: c[0], y: c[1], radius: r * 1.9 + 3, fill: 'rgba(255,176,32,0.30)' }));
+          barLayer.add(new Konva.Circle({ x: c[0], y: c[1], radius: r, fill: '#FFB020', stroke: '#7c4a03', strokeWidth: Math.max(0.8, r * 0.2) })); });
+        if (!done) { var s1 = p.seg[k - 1];
+          cap = g.id + ' (종방향 ' + to.length + '개) · 걸음 ' + k + ' / ' + (fr.length - 1) + ' — 철근 ' + s1.n + '개가 ' + (s1.mx >= 10 ? Math.round(s1.mx) : Math.round(s1.mx * 10) / 10) + ' mm 이동';
+          if (g.J && g.path && g.J.length === g.path.length) { var sx = 0, sy = 0, nn = 0; [fr[0], to].forEach(function (F) { F.forEach(function (q) { var c9 = T(q); sx += c9[0]; sy += c9[1]; nn++; }); });
+            hud = { title: g.id + ' · 종방향 ' + to.length + '개 한 줄', J: g.J, S: g.S, k: ff >= 0.999 ? p.idx[k] : p.idx[k - 1], ph: p, at: [sx / nn, sy / nn] }; } }
       });
       drawHud();
+      //  끝 — 종방향 줄이 있으면 시작 자리 · 지나온 길을 잠깐 남겨 보여 준 뒤 보통의 결과 그림으로
+      var hold = (proc.long && proc.long.length) ? 1800 * speed : 400;
+      if (now >= total && !cap && hold > 400) cap = '끝 — 점선 = 시작 자리 · 주황 선 = 지나온 길';
       if (cap) barLayer.add(new Konva.Text({ x: 12, y: stage.height() - 28, text: '과정 · ' + cap, fontSize: 13, fill: '#ffffff', fontFamily: 'inherit' }));
       barLayer.draw();
-      if (now > total + 400) { stopAnim(); draw(data, true); }   // 끝 → 보통의 결과 그림으로
+      if (now > total + hold) { stopAnim(); draw(data, true); }
     }
     render(); animTimer = setInterval(render, 33);
   }

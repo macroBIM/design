@@ -243,7 +243,7 @@
       '  <div class="px-opthalf" style="flex:0 0 auto;white-space:nowrap;"><b>방법 :</b> ' +
       '    <select id="g_method" onchange="PXR.setMethod()" style="font:inherit;font-size:13px;padding:3px 6px;border:1px solid #cbd5e1;border-radius:6px;">' +
       '      <option value="param"' + (_paraPage ? ' selected' : '') + '>파라메트릭 (면 지정 → 교점 계산)</option>' +
-      '      <option value="j"' + (_paraPage ? '' : ' selected') + '>우리 방법 (시작 자리 → 스스로 자리 잡음)</option>' +
+      '      <option value="j"' + (_paraPage ? '' : ' selected') + '>CAF (시작 자리 → 스스로 자리 잡음)</option>' +
       '      <option value="both">둘 겹쳐 보기</option></select></div>' +
       '  <div class="px-opthalf" style="flex:0 0 auto;white-space:nowrap;"><b>덕트 :</b>' +
       '    <label><input type="checkbox" id="g_duct" checked onchange="PXR.redraw()"> duct 행을 넣는다 (끄면 덕트 없이)</label></div>' +
@@ -271,7 +271,7 @@
     var card = el('verifyCard'), body = el('verifyBody'); if (!card || !body) return;
     var v = data && data.verify;
     var ttl = card.querySelector('.draw-card-title'), dsc = card.querySelector('.draw-card-desc');
-    if (!v && data && data.pcmp) { card.style.display = ''; if (ttl) ttl.textContent = 'PARAMETRIC'; if (dsc) dsc.textContent = '파라메트릭 (면 지정 → 교점) 과 우리 방법 (면 지정 없음) 의 좌표 차이'; body.innerHTML = pcmpHTML(data.pcmp, noParamIds(data)); return; }
+    if (!v && data && data.pcmp) { card.style.display = ''; if (ttl) ttl.textContent = 'PARAMETRIC'; if (dsc) dsc.textContent = '파라메트릭 (면 지정 → 교점) 과 CAF (면 지정 없음) 의 좌표 차이'; body.innerHTML = pcmpHTML(data.pcmp, noParamIds(data)); return; }
     if (!v) { card.style.display = 'none'; return; }
     card.style.display = '';
     if (ttl) ttl.textContent = 'VERIFY'; if (dsc) dsc.textContent = '(a) 파라메트릭 정답 vs (c) J — 서버가 같은 단면을 세 방법으로 (APF 는 정답을 목표점으로 받음)';
@@ -337,13 +337,13 @@
     var nPk = 0, nDu = 0, duMax = 0; (c.long || []).forEach(function (l) { nPk += l.nPocket || 0; nDu += l.nDuct || 0; duMax = Math.max(duMax, l.ductMove || 0); });
     var h = '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px">' +
       kpi(c.nFace + ' 개', '파라메트릭 : 사람이 지정한 면 (단면 형식마다 다시)', null) +
-      kpi('0 개', '우리 방법 : 면 지정', null) +
+      kpi('0 개', 'CAF : 면 지정', null) +
       kpi(f2(c.errMax) + ' mm', '두 방법 좌표 차이 최대 (덕트 영향 없는 것)', c.errMax <= 1) +
-      kpi(nPk + ' 개', '우리 방법이 절곡부에 넣은 종방향 (식 Q 와 최대 ' + f2(c.pocketMax) + ' mm)', null) +
-      kpi(nDu + ' 개', '파라메트릭 자리가 덕트와 겹침' + (nDu ? ' — 우리 방법은 최대 ' + f1(duMax) + ' mm 비킴' : ''), nDu ? false : null) +
-      ((noIds && noIds.length) ? kpi(noIds.length + ' 개', '놓일 면이 없어 면 → 교점 식으로 정할 수 없는 철근 (' + noIds.map(esc).join(' · ') + ') — 우리 방법은 덕트 사이에 놓음', false) : '') + '</div>';
+      kpi(nPk + ' 개', 'CAF 가 절곡부에 넣은 종방향 (식 Q 와 최대 ' + f2(c.pocketMax) + ' mm)', null) +
+      kpi(nDu + ' 개', '파라메트릭 자리가 덕트와 겹침' + (nDu ? ' — CAF 는 최대 ' + f1(duMax) + ' mm 비킴' : ''), nDu ? false : null) +
+      ((noIds && noIds.length) ? kpi(noIds.length + ' 개', '놓일 면이 없어 면 → 교점 식으로 정할 수 없는 철근 (' + noIds.map(esc).join(' · ') + ') — CAF 는 덕트 사이에 놓음', false) : '') + '</div>';
     var th = 'style="background:#f1f5f9;padding:5px 6px;text-align:right;white-space:nowrap"', td = 'style="padding:4px 6px;text-align:right;border-bottom:1px solid #f1f5f9;font-variant-numeric:tabular-nums"';
-    h += '<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px"><div><div class="draw-card-title" style="margin-bottom:6px">횡방향</div><table style="width:100%;border-collapse:collapse;font-size:12px"><tr><th ' + th + '>철근</th><th ' + th + '>지정한 면</th><th ' + th + '>파라메트릭 꺾임점 (x, y)</th><th ' + th + '>우리 방법과 차이</th></tr>';
+    h += '<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px"><div><div class="draw-card-title" style="margin-bottom:6px">횡방향</div><table style="width:100%;border-collapse:collapse;font-size:12px"><tr><th ' + th + '>철근</th><th ' + th + '>지정한 면</th><th ' + th + '>파라메트릭 꺾임점 (x, y)</th><th ' + th + '>CAF과 차이</th></tr>';
     (c.bars || []).forEach(function (b) {
       var mid = (b.pts || []).slice(1, -1), txt = mid.length ? mid.map(function (q) { return '(' + f1(q[0]) + ', ' + f1(q[1]) + ')'; }).join(' ') : '직선 ' + (b.pts || []).map(function (q) { return '(' + f1(q[0]) + ', ' + f1(q[1]) + ')'; }).join(' ~ ');
       h += '<tr><td ' + td + '>' + esc(b.id) + '</td><td ' + td + '>' + (b.faces || []).join(' · ') + '</td><td ' + td + '>' + txt + '</td><td ' + td + '>' + (b.errMax == null ? '-' : '<b style="' + ok(b.errMax <= 1) + '">' + f2(b.errMax) + '</b>') + '</td></tr>';
@@ -354,7 +354,7 @@
     });
     h += '</table></div></div>';
     if (c.warn && c.warn.length) h += '<div style="font-size:12px;color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:6px;padding:6px 9px;margin-top:10px">' + c.warn.map(esc).join('<br>') + '</div>';
-    h += '<div style="font-size:12px;color:#64748b;margin-top:8px">파라메트릭 : 조각마다 놓일 면(그림의 번호)을 지정 → 그 면을 피복 + 반지름만큼 안으로 민 선의 교점을 잇는다. 덕트는 모른다. · 우리 방법 : 면 지정 없이 어림한 시작 자리에서 스스로 자리를 잡고 덕트를 비킨다. · 2D 그림 : <b style="color:#0891b2">청록</b> = 파라메트릭 · <b style="color:#7c3aed">보라</b> = 우리 방법 · 빨강 = 덕트와 겹친 파라메트릭 자리</div>';
+    h += '<div style="font-size:12px;color:#64748b;margin-top:8px">파라메트릭 : 조각마다 놓일 면(그림의 번호)을 지정 → 그 면을 피복 + 반지름만큼 안으로 민 선의 교점을 잇는다. 덕트는 모른다. · CAF : 면 지정 없이 어림한 시작 자리에서 스스로 자리를 잡고 덕트를 비킨다. · 2D 그림 : <b style="color:#0891b2">청록</b> = 파라메트릭 · <b style="color:#7c3aed">보라</b> = CAF · 빨강 = 덕트와 겹친 파라메트릭 자리</div>';
     return h;
   }
   function mountHTML() {
@@ -556,7 +556,7 @@
     //  칸을 고칠 때마다 서버를 부르지 않는다 — 고친 것만 표시해 두고, [계산] 을 누를 때 한 번 계산한다.
     redraw: function () { markDirty(true); },
     setMethod: function () { syncSectionUI(); if (_last) { draw(_last); draw3D(viewData(_last)); renderVerify(_last); renderProc(_last); statusOf(_last); } },
-    replay: function () { if (_last) { if (method() === 'param' && paramOf(_last)) setStatus('파라메트릭은 과정이 없습니다 — 교점을 계산해 바로 그립니다. 「방법」을 우리 방법으로 바꾸면 과정을 볼 수 있습니다'); else if (hasProc(_last)) draw(_last); else setStatus('과정 기록이 없습니다 — 엑셀 철근 행(또는 예제)이 있는 I/T · 사용자 단면에서 [계산] 뒤에 볼 수 있습니다'); } },
+    replay: function () { if (_last) { if (method() === 'param' && paramOf(_last)) setStatus('파라메트릭은 과정이 없습니다 — 교점을 계산해 바로 그립니다. 「방법」을 CAF 로 바꾸면 과정을 볼 수 있습니다'); else if (hasProc(_last)) draw(_last); else setStatus('과정 기록이 없습니다 — 엑셀 철근 행(또는 예제)이 있는 I/T · 사용자 단면에서 [계산] 뒤에 볼 수 있습니다'); } },
     calc: function () { markDirty(false); solve(gatherRows()); }
   };
   window.PXR = PX;
@@ -719,8 +719,8 @@
     var nb = (data.bars2d || []).length, nl = (data.lbars2d || []).length, nd = 0; (data.lbars2d || []).forEach(function (b) { nd += (b.dots || []).length; });
     var m = method(), P = paramOf(data);
     if (m === 'param' && P && P.full) { var pd = 0; P.long.forEach(function (l) { pd += (l.dots || []).length; }); var nn = noParamIds(data).length; setStatus('완료 — 파라메트릭 · 횡방향 ' + P.bars.length + ' · 종방향 ' + pd + ' · 면 지정 ' + data.pcmp.nFace + '개 (교점 계산)' + (nn ? ' · 면으로 정할 수 없는 철근 ' + nn + '개는 시작 자리 그대로(회색 점선)' : ''), !!nn); }
-    else if (m === 'param') setStatus('이 입력에는 param 행(조각마다 놓일 면)이 없어 파라메트릭을 계산하지 못했습니다 — 우리 방법 결과를 그립니다', true);
-    else setStatus('완료 — ' + (m === 'both' ? '둘 겹쳐 보기 · ' : '우리 방법 · ') + (data.label || '') + ' · 횡방향 ' + nb + ' · 종방향 ' + nd + ' (' + nl + ' 줄) · 서버 ' + data.ms + ' ms');
+    else if (m === 'param') setStatus('이 입력에는 param 행(조각마다 놓일 면)이 없어 파라메트릭을 계산하지 못했습니다 — CAF 결과를 그립니다', true);
+    else setStatus('완료 — ' + (m === 'both' ? '둘 겹쳐 보기 · ' : 'CAF · ') + (data.label || '') + ' · 횡방향 ' + nb + ' · 종방향 ' + nd + ' (' + nl + ' 줄) · 서버 ' + data.ms + ' ms');
   }
   function fillLog(lines) { var p = el('pxLoadLog'); if (p) p.innerHTML = (lines || []).map(function (l) { return '<div>' + esc(l) + '</div>'; }).join(''); }
 

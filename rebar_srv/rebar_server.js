@@ -316,6 +316,106 @@
     var d = '', dots = ''; v.forEach(function (y, i) { var brk = i > 0 && S && S[i] !== S[i - 1]; d += (i && !brk ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(y).toFixed(1) + ' '; dots += '<circle cx="' + X(i).toFixed(1) + '" cy="' + Y(y).toFixed(1) + '" r="2" fill="#7c3aed"/>'; });
     return '<svg width="' + W + '" height="' + H + '" style="vertical-align:middle"><path d="' + d + '" fill="none" stroke="#7c3aed" stroke-width="1.5"/>' + dots + '</svg>';
   }
+  // ── J 표 (그림 오른쪽 칸) — 철근 조각 · 줄마다 지금의 J. [과정] 재생 중에는 움직이는 철근의 값이 따라 변한다 ──
+  //  값 : 서버가 걸음마다 적은 J(proc.*.J) + 눈에 보이는 걸음 사이를 곧게 이은 자리의 J(proc.*.M). 화면은 그 사이만 잇는다.
+  function jRowsOf(data) {
+    var rows = [];
+    ((data.proc && data.proc.bars) || []).forEach(function (b, bi) { (b.segs || []).forEach(function (sg, k) { rows.push({ key: 's' + bi + '_' + k, id: b.id, part: '조각 ' + (sg.label || (k + 1)), J: sg.J || [], S: sg.S || [], M: sg.M || [] }); }); });
+    ((data.proc && data.proc.long) || []).forEach(function (g, gi) { rows.push({ key: 'l' + gi, id: g.id, part: '종방향 ' + ((g.path && g.path[0]) ? g.path[0].length : (g.from || []).length) + '개 한 줄', J: g.J || [], S: g.S || [], M: g.M || [] }); });
+    return rows;
+  }
+  var lg = function (q) { return Math.log(Math.max(q == null || !isFinite(q) ? 0 : q, 0) + 1e-6) / Math.LN10; };
+  //  걸음 a → b 사이 진행 ff(0~1) 에서의 J : 사이 값(M)이 있으면 그 값들을 잇고, 단계가 바뀌는 자리(식의 항이 달라진다)는 닿은 뒤에 바꾼다
+  function jBetween(r, a, b, ff) {
+    var J = r.J; if (!J.length) return null;
+    a = Math.max(0, Math.min(J.length - 1, a)); b = Math.max(0, Math.min(J.length - 1, b));
+    if (a === b || ff <= 0) return J[a];
+    if (ff >= 0.999) return J[b];
+    var m = (b === a + 1 && r.M && r.M[b]) ? r.M[b] : null;
+    if (!m && r.S[a] !== r.S[b]) return J[a];
+    var v = [J[a]].concat(m || [], [J[b]]), x = ff * (v.length - 1), i = Math.min(v.length - 2, Math.floor(x)), u = x - i;
+    if (v[i] == null || v[i + 1] == null) return v[i] != null ? v[i] : J[a];
+    return v[i] + (v[i + 1] - v[i]) * u;
+  }
+  //  한 줄의 J 를 촘촘히 편 것(걸음 + 사이 값) — 그래프용. at[k] = 걸음 k 가 놓인 번호
+  function jDense(r) {
+    if (r._d) return r._d;
+    var v = [], at = [], st = [];
+    r.J.forEach(function (q, k) { var m = (k > 0 && r.M && r.M[k]) ? r.M[k] : null; if (m) m.forEach(function (x) { v.push(x); st.push(r.S[k]); }); at.push(v.length); v.push(q); st.push(r.S[k]); });
+    return (r._d = { v: v, at: at, st: st });
+  }
+  var _jl = null;   // { rows, cells:{key:{tr,st,j,bar}}, lo, hi, graph }
+  function jPaneMsg(t) { var box = el('jLive'); if (box) box.innerHTML = '<div style="color:#94a3b8;line-height:1.7;padding-top:6px">' + t + '</div>'; _jl = null; }
+  function jPaneBuild(data) {
+    var box = el('jLive'); if (!box) return null;
+    if (!hasProc(data)) { jPaneMsg(data && data.kind === 'girder' ? '이 풀이에는 J 기록이 없습니다.' : '상자 단면 경로에는 J 기록이 없습니다 — I/T · 사용자 단면에서 볼 수 있습니다.'); return null; }
+    if (method() === 'param') { jPaneMsg('파라메트릭은 교점을 계산해 바로 그립니다 — J 가 없습니다.<br>「방법」을 CAF 로 바꾸면 철근마다 J 가 보입니다.'); return null; }
+    var rows = jRowsOf(data), lo = Infinity, hi = -Infinity;
+    rows.forEach(function (r) { jDense(r).v.forEach(function (q) { if (q == null) return; var y = lg(q); if (y < lo) lo = y; if (y > hi) hi = y; }); });
+    if (!(hi > lo)) { lo -= 1; hi += 1; }
+    var hasMid = rows.some(function (r) { return (r.M || []).some(function (m) { return m && m.length; }); });
+    var thS = 'font-weight:600;color:#94a3b8;padding:3px 6px;border-bottom:1px solid rgba(255,255,255,0.18);white-space:nowrap;';
+    var th = function (t, w, al) { return '<th style="' + thS + 'width:' + w + ';text-align:' + (al || 'left') + '">' + t + '</th>'; };
+    // 칸 너비를 고정한다 — 재생 중에 「움직이는 중 n단계」로 글자가 길어져도 표가 흔들리지 않게
+    var h = '<table style="width:100%;border-collapse:collapse;table-layout:fixed;font-variant-numeric:tabular-nums"><tr>' + th('철근', '11%') + th('조각 / 줄', '25%') + th('상태', '24%') + th('J (지금)', '17%', 'right') + th('크기 (log)', '23%') + '</tr>';
+    rows.forEach(function (r) {
+      h += '<tr data-k="' + r.key + '"><td style="padding:4px 6px;font-weight:700">' + esc(r.id) + '</td><td style="padding:4px 6px;color:#cbd5e1;white-space:nowrap">' + esc(r.part) + '</td><td class="jl-st" style="padding:4px 6px;white-space:nowrap"></td>' +
+           '<td class="jl-j" style="padding:4px 6px;text-align:right;font-weight:700;white-space:nowrap"></td><td style="padding:4px 6px"><div style="height:8px;background:rgba(255,255,255,0.10);border-radius:4px;overflow:hidden"><div class="jl-bar" style="height:100%;width:0;border-radius:4px"></div></div></td></tr>';
+    });
+    h += '</table><div id="jLiveGraph" style="margin-top:10px"></div>' +
+         '<div style="margin-top:8px;color:#94a3b8;font-size:11.5px;line-height:1.6">J = 어긋난 양의 제곱을 더한 값. ' +
+         (hasMid ? '철근이 움직이는 동안의 값은 걸음 사이를 곧게 이은 자리에서 서버가 계산한 J 다.'
+                 : '<span style="color:#fbbf24">이 서버는 걸음 사이의 J 를 주지 않는다 — 움직이는 동안의 값은 앞뒤 두 걸음의 J 를 이은 것이고 계산한 값이 아니다 (서버 엔진을 올리면 계산한 값이 나온다).</span>') +
+         ' 단계가 바뀌면 J 에 들어가는 항이 달라져(장애물 · 절곡부 자리 항이 켜진다) 값이 뛸 수 있다.</div>';
+    box.innerHTML = h;
+    var cells = {};
+    var byKey = {}; rows.forEach(function (r) { byKey[r.key] = r; });
+    Array.prototype.forEach.call(box.querySelectorAll('tr[data-k]'), function (tr) {
+      var key = tr.getAttribute('data-k'); cells[key] = { tr: tr, st: tr.querySelector('.jl-st'), j: tr.querySelector('.jl-j'), bar: tr.querySelector('.jl-bar') };
+      tr.style.cursor = 'pointer'; tr.title = '누르면 이 철근의 J 그래프';
+      tr.onclick = function () { if (animTimer || !_jl) return; var r = byKey[key], d = jDense(r); if (!r.J.length) return; _jl.gk = null; jPaneGraph(r, d.v.length - 1, r.J[r.J.length - 1]); };   // 재생 중이 아닐 때만
+    });
+    _jl = { rows: rows, cells: cells, lo: lo, hi: hi, graph: el('jLiveGraph'), gk: null };
+    return _jl;
+  }
+  //  한 줄 고쳐 쓰기 — st : 'wait' 기다림 · 'run' 움직이는 중 · 'done' 끝
+  function jPaneSet(r, st, Jv, stage, pos) {
+    if (!_jl) return; var c = _jl.cells[r.key]; if (!c) return;
+    var sig = st + '|' + (Jv == null ? '' : Jv.toPrecision(5)) + '|' + stage;
+    if (c._sig !== sig) {
+      c._sig = sig;
+      c.st.innerHTML = st === 'run' ? '<b style="color:#fde047">움직이는 중</b> <span style="color:#94a3b8">' + (stage || 1) + '단계</span>' : (st === 'done' ? '<span style="color:#86efac">끝</span>' : '<span style="color:#64748b">기다림</span>');
+      c.j.textContent = fJ(Jv); c.j.style.color = st === 'run' ? '#fde047' : (st === 'done' ? '#e2e8f0' : '#64748b');
+      var w = Jv == null ? 0 : Math.max(0, Math.min(1, (lg(Jv) - _jl.lo) / (_jl.hi - _jl.lo)));
+      c.bar.style.width = (w * 100).toFixed(1) + '%'; c.bar.style.background = st === 'run' ? '#fde047' : (st === 'done' ? '#86efac' : '#475569');
+      c.tr.style.background = st === 'run' ? 'rgba(253,224,71,0.10)' : '';
+      if (st === 'run' && c.tr.scrollIntoView && _jl.gk !== r.key) { var bx = el('jLive'); if (bx) { var top = c.tr.offsetTop; if (top < bx.scrollTop + 30 || top > bx.scrollTop + bx.clientHeight - 190) bx.scrollTop = Math.max(0, top - 60); } }
+    }
+    if (st === 'run') jPaneGraph(r, pos, Jv);
+  }
+  //  움직이는 줄의 J 그래프 (log) — pos = 촘촘히 편 번호 위의 지금 자리
+  function jPaneGraph(r, pos, Jv) {
+    if (!_jl || !_jl.graph) return;
+    var d = jDense(r), n = d.v.length; if (n < 2) { _jl.graph.innerHTML = ''; _jl.gk = null; return; }
+    var W = Math.max(220, (_jl.graph.clientWidth || 300)), H = 92, px = 8, py = 10;
+    var ys = d.v.map(lg), lo = Math.min.apply(null, ys), hi = Math.max.apply(null, ys); if (!(hi > lo)) { lo -= 1; hi += 1; }
+    var X = function (i) { return px + i * (W - 2 * px) / (n - 1); }, Y = function (y) { return py + (H - 2 * py) * (1 - (y - lo) / (hi - lo)); };
+    if (_jl.gk !== r.key) {
+      var path = '', br = '';
+      ys.forEach(function (y, i) { var nw = i > 0 && d.st[i] !== d.st[i - 1]; path += (i && !nw ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(y).toFixed(1) + ' '; if (nw) { var xb = (X(i) + X(i - 1)) / 2; br += '<line x1="' + xb.toFixed(1) + '" y1="' + py + '" x2="' + xb.toFixed(1) + '" y2="' + (H - py) + '" stroke="rgba(255,255,255,0.35)" stroke-dasharray="3 3"/>'; } });
+      var dots = ''; d.at.forEach(function (i) { dots += '<circle cx="' + X(i).toFixed(1) + '" cy="' + Y(ys[i]).toFixed(1) + '" r="2.2" fill="#a78bfa"/>'; });
+      _jl.graph.innerHTML = '<div style="color:#cbd5e1;font-size:11.5px;margin-bottom:2px"><b>' + esc(r.id) + '</b> · ' + esc(r.part) + ' — J 변화 (log 눈금 · 점 = 풀이의 걸음 · 세로 점선 = 단계 바뀜)</div>' +
+        '<svg width="' + W + '" height="' + H + '" style="display:block;background:rgba(255,255,255,0.05);border-radius:6px"><path d="' + path + '" fill="none" stroke="#a78bfa" stroke-width="1.6"/>' + br + dots + '<circle class="jl-now" r="5" fill="#fde047" stroke="#0f1b2d" stroke-width="1.5"/></svg>';
+      _jl.gk = r.key;
+    }
+    var now = _jl.graph.querySelector('.jl-now'); if (now && Jv != null) { now.setAttribute('cx', X(Math.max(0, Math.min(n - 1, pos))).toFixed(1)); now.setAttribute('cy', Y(lg(Jv)).toFixed(1)); }
+  }
+  //  재생이 아닐 때 — 모든 줄을 끝 값으로
+  function jPaneFinal(data) {
+    var jl = jPaneBuild(data); if (!jl) return;
+    jl.rows.forEach(function (r) { jPaneSet(r, 'done', r.J.length ? r.J[r.J.length - 1] : null, r.S.length ? r.S[r.S.length - 1] : 1); });
+    if (jl.graph) jl.graph.innerHTML = '<div style="color:#94a3b8;font-size:11.5px">[과정] 을 누르면 철근이 움직이는 동안 그 철근의 J 가 따라 변합니다. 줄을 누르면 그 철근의 J 그래프를 봅니다.</div>';
+  }
   function renderProc(data) {
     var card = el('procCard'), body = el('procBody'); if (!card || !body) return;
     if (!hasProc(data) || method() === 'param') { card.style.display = 'none'; return; }
@@ -408,15 +508,23 @@
 
       '  <div class="draw-card">' +
       '    <div class="draw-card-header"><div><span class="draw-card-title">REBAR LAYOUT</span> <span class="draw-card-desc">단면 · 철근을 서버(숨은 엔진)에서 계산해 그린다 — 그림만 받는다</span></div>' +
-      '      <div class="engine-ctrls"><button type="button" class="engine-btn engine-btn-lite active" id="btnView3D" onclick="PXR.toggle3D()">&#9634; 3D</button></div>' +
+      '      <div class="engine-ctrls"><button type="button" class="engine-btn engine-btn-lite" id="btnView3D" onclick="PXR.toggle3D()" title="3D 를 별도 창으로 엽니다 (Esc · 바깥 클릭으로 닫기)">&#9634; 3D 보기</button></div>' +
       '    </div>' +
       '    <div class="draw-card-body" style="padding:0;">' +
       '      <div class="phys-split">' +
       '        <div class="phys-pane"><span class="phys-cap">2D &mdash; SECTION</span>' +
       '          <div id="stage2d" style="width:100%;aspect-ratio:16/9;background:#41699b;overflow:hidden;cursor:grab;"></div></div>' +
-      '        <div class="phys-pane" id="pane3d"><span class="phys-cap" id="cap3d">3D &mdash; DIAPHRAGM</span>' +
-      '          <div class="view3d-bar" id="view3dBar">' + view3dBarHTML() + '</div>' +
-      '          <div id="render3dContainer" style="width:100%;aspect-ratio:16/9;background:#41699b;overflow:hidden;cursor:grab;"></div></div>' +
+      '        <div class="phys-pane" id="paneJ"><span class="phys-cap">J &mdash; 철근마다 지금 값</span>' +
+      '          <div id="jLive" style="width:100%;height:420px;overflow:auto;background:#0f1b2d;color:#e2e8f0;padding:32px 12px 10px;box-sizing:border-box;font-size:12.5px;"></div></div>' +
+      '      </div>' +
+      //  3D — 버튼을 누르면 화면 위에 뜨는 창 (2026-12-13 · 그 자리에는 J 표)
+      '      <div id="pane3d" style="display:none;position:fixed;left:0;top:0;right:0;bottom:0;z-index:9000;background:rgba(15,23,42,0.55);" onclick="if(event.target===this)PXR.toggle3D()">' +
+      '        <div style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(1180px,94vw);background:#fff;border-radius:10px;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,0.45);">' +
+      '          <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 12px;border-bottom:1px solid #e2e8f0;"><b id="cap3d" style="font-size:13px;letter-spacing:.04em;color:#182430;">3D &mdash; DIAPHRAGM</b>' +
+      '            <button type="button" class="engine-btn engine-btn-lite" onclick="PXR.toggle3D()">닫기 &#10005;</button></div>' +
+      '          <div style="position:relative;"><div class="view3d-bar" id="view3dBar">' + view3dBarHTML() + '</div>' +
+      '            <div id="render3dContainer" style="width:100%;aspect-ratio:16/9;max-height:80vh;background:#41699b;overflow:hidden;cursor:grab;"></div></div>' +
+      '        </div>' +
       '      </div>' +
       '      <div id="elevWrap" style="display:none;padding:10px 14px;"><div style="font-size:12px;color:#64748b;margin:2px 0 4px;">교축방향 폐합철근 (입면)</div><div id="stage_elev"></div></div>' +
       '    </div>' +
@@ -478,7 +586,7 @@
 
   // ── 핸들러 ────────────────────────────────────────────────────────────────
   var PX = {
-    _view3D: 'iso', _proj3D: 'persp', _is3D: true,
+    _view3D: 'iso', _proj3D: 'persp', _is3D: false,
     //  opts (선택) : { mode: 'PSCBOX' | 카탈로그 키 — 처음 띄울 단면, opening: false — 개구부 '고려' 끄고 시작 }
     //  /dev/ 의 PSCBOX · REBAR 메뉴가 이 화면을 PSCBOX 로 띄운다 (REBAR PARA 는 opts 없이 = 예전 그대로)
     mount: function (rootId, opts) {
@@ -499,14 +607,16 @@
       root.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' && ev.target && ev.target.tagName === 'INPUT' && ev.target.type !== 'file') { ev.target.blur(); PX.calc(); } });
       this.calc();          // 처음 열 때 한 번
     },
-    //  3D 켜고/끄기 — 끄면 2D 가 한 줄을 다 쓴다
+    //  3D 창 열고/닫기 — 화면 위에 뜨는 창이다 (Esc · 바깥 클릭 · [닫기]). 열 때 그린다.
     toggle3D: function () {
       var pane = el('pane3d'), btn = el('btnView3D'); if (!pane) return;
       var on = pane.style.display === 'none';
-      pane.style.display = on ? '' : 'none';
+      pane.style.display = on ? 'block' : 'none';
       if (btn) btn.classList.toggle('active', on);
       this._is3D = on;
-      if (on && _last) draw3D(_last);
+      if (!this._esc3D) { var self = this; this._esc3D = function (ev) { if (ev.key === 'Escape' && self._is3D) self.toggle3D(); }; }
+      document.removeEventListener('keydown', this._esc3D);
+      if (on) { document.addEventListener('keydown', this._esc3D); this._mark3DBar(); if (_last) draw3D(viewData(_last)); }
     },
     //  시점 : 장면이 서 있으면 카메라만 옮기고, 아니면 다시 그린다
     view3D: function (name) {
@@ -962,6 +1072,7 @@
     if (P && P.full) drawFaceNos(sec.outer || [], P, T);
     if (P && M === 'both') drawParamStatic(P, T, false);
     layer.draw();
+    jPaneFinal(data);   // 오른쪽 칸의 J 표 — 재생이 시작되면 playProcess 가 다시 짠다
     if (P && P.full && M === 'param') { drawParamStatic(P, T, true, data); barLayer.draw(); drawElev(data); return; }   // 파라메트릭 : 계산한 자리에 바로 — 과정이 없다
     if (!noAnim && data.anim && data.anim.length) playAnim(data, T);
     else if (!noAnim && hasProc(data)) playProcess(data, T);
@@ -1146,39 +1257,37 @@
     var at = function (p, f) {   // 조각 p 의 진행 f(0~1) 에서의 자리 (p._k = 지금까지 지난 반복점 번호)
       var c = p.cum, end = c[c.length - 1]; if (!end || p.path.length < 2) { p._k = p.path.length - 1; return p.path[p.path.length - 1]; }
       var x = f * end, i = 1; while (i < c.length - 1 && c[i] < x) i++;
-      var ff = (x - c[i - 1]) / Math.max(c[i] - c[i - 1], 1e-9); p._k = ff >= 0.999 ? i : i - 1;
+      var ff = (x - c[i - 1]) / Math.max(c[i] - c[i - 1], 1e-9); p._k = ff >= 0.999 ? i : i - 1; p._i = i; p._ff = ff;
       return lerp4(p.path[i - 1], p.path[i], ff);
     };
-    //  J 표시 — 지금 움직이는 조각 · 줄의 J 값(서버가 걸음마다 적은 것)과 변화 그래프
-    var hud = null;
-    function drawHud() {
-      if (!hud || !hud.J || !hud.J.length) return;
-      var J = hud.J, S = hud.S || [], k = Math.max(0, Math.min(J.length - 1, hud.k)), W = 250, H = 132, x0 = stage.width() - W - 12, y0 = 40;
-      //  판은 지금 움직이는 철근에서 가장 먼 구석에 둔다 — 움직임을 가리지 않게 (단계마다 한 번 정한다)
-      if (hud.ph && hud.at) {
-        if (!hud.ph._hud) { var best = null; [[stage.width() - W - 12, 40], [12, 40], [stage.width() - W - 12, stage.height() - H - 40], [12, stage.height() - H - 40]].forEach(function (c) {
-            var d = Math.pow(c[0] + W / 2 - hud.at[0], 2) + Math.pow(c[1] + H / 2 - hud.at[1], 2); if (!best || d > best.d * 1.05) best = { d: d, c: c }; }); hud.ph._hud = best.c; }
-        x0 = hud.ph._hud[0]; y0 = hud.ph._hud[1];
-      }
-      barLayer.add(new Konva.Rect({ x: x0, y: y0, width: W, height: H, fill: 'rgba(15,23,42,0.82)', stroke: 'rgba(255,255,255,0.35)', strokeWidth: 1, cornerRadius: 6 }));
-      barLayer.add(new Konva.Text({ x: x0 + 10, y: y0 + 8, text: hud.title, fontSize: 12, fill: '#cbd5e1', width: W - 20 }));
-      barLayer.add(new Konva.Text({ x: x0 + 10, y: y0 + 25, text: 'J = ' + fJ(J[k]), fontSize: 21, fontStyle: 'bold', fill: '#fde047' }));
-      barLayer.add(new Konva.Text({ x: x0 + 10, y: y0 + 51, text: '걸음 ' + (k + 1) + ' / ' + J.length + '  ·  ' + (S[k] || 1) + '단계', fontSize: 11.5, fill: '#e2e8f0' }));
-      var v = J.map(function (q) { return Math.log10(Math.max(q == null ? 0 : q, 0) + 1e-6); }), lo = Math.min.apply(null, v), hi = Math.max.apply(null, v);
-      var gx = x0 + 12, gy = y0 + 70, gw = W - 24, gh = 50, X = function (i) { return gx + (v.length > 1 ? i * gw / (v.length - 1) : gw / 2); }, Y = function (y) { return gy + gh - (hi > lo ? (y - lo) / (hi - lo) : 0.5) * gh; };
-      barLayer.add(new Konva.Line({ points: [gx, gy + gh, gx + gw, gy + gh], stroke: 'rgba(255,255,255,0.3)', strokeWidth: 1 }));
-      var seg = [];
-      v.forEach(function (y, i) {
-        if (i > 0 && S[i] !== S[i - 1]) { if (seg.length >= 4) barLayer.add(new Konva.Line({ points: seg, stroke: '#a78bfa', strokeWidth: 1.6 })); seg = []; barLayer.add(new Konva.Line({ points: [X(i) - gw / (2 * Math.max(v.length - 1, 1)), gy, X(i) - gw / (2 * Math.max(v.length - 1, 1)), gy + gh], stroke: 'rgba(255,255,255,0.35)', strokeWidth: 1, dash: [3, 3] })); }
-        seg.push(X(i), Y(y));
+    //  J 표시 — 오른쪽 칸의 표(jPane*)가 맡는다 : 줄마다 기다림 · 움직이는 중 · 끝, 움직이는 줄은 값이 따라 변한다
+    var jl = jPaneBuild(data), jrow = {}; if (jl) jl.rows.forEach(function (r) { jrow[r.key] = r; });
+    var segPh = {}, longPh = {}; ph.forEach(function (p) { if (p.kind === 'seg') segPh['s' + p.bi + '_' + p.k] = p; else if (p.kind === 'long') longPh['l' + p.gi] = p; });
+    function jTick(now) {
+      if (!jl) return;
+      jl.rows.forEach(function (r) {
+        var last = r.J.length - 1, d = jDense(r), p = segPh[r.key] || longPh[r.key];
+        if (!p || last < 0) { jPaneSet(r, 'done', last >= 0 ? r.J[last] : null, 1); return; }
+        if (now < p.t0) { jPaneSet(r, 'wait', r.J[0], r.S[0]); return; }
+        if (now >= p.t0 + p.dur || (p.kind === 'long' && !p.fr)) { jPaneSet(r, 'done', r.J[last], r.S[last]); return; }
+        var a, b2, ff;
+        if (p.kind === 'seg') { at(p, Math.min(1, (now - p.t0) / p.dur)); a = (p._i || 1) - 1 + (p.k0 || 0); b2 = (p._i || 1) + (p.k0 || 0); ff = p._ff == null ? 1 : p._ff; if (a < 0) { a = 0; b2 = 0; } }
+        else {
+          if (r.J.length !== ((data.proc.long[p.gi] || {}).path || []).length) { jPaneSet(r, 'run', r.J[last], r.S[last], d.at[last]); return; }
+          var tau = now - p.t0, k = 1; while (k < p.seg.length && tau >= p.seg[k].t0) k++;
+          var sg = p.seg[k - 1], f0 = Math.max(0, Math.min(1, (tau - sg.t0) / sg.dur)); ff = f0 * f0 * (3 - 2 * f0);
+          a = p.idx[k - 1]; b2 = Math.min(last, a + 1);   // 화면의 한 걸음 = 기록의 걸음 a → a+1 의 움직임 (되돌아간 구간은 잘랐다)
+          if (ff >= 0.999) { jPaneSet(r, 'run', r.J[p.idx[k]], r.S[p.idx[k]], d.at[p.idx[k]]); return; }
+        }
+        a = Math.max(0, Math.min(last, a)); b2 = Math.max(0, Math.min(last, b2));
+        var Jv = jBetween(r, a, b2, ff), jump = (b2 !== a) && !(r.M && r.M[b2]) && r.S[a] !== r.S[b2];
+        jPaneSet(r, 'run', Jv, (ff >= 0.999 || !jump) ? r.S[b2] : r.S[a], jump && ff < 0.999 ? d.at[a] : d.at[a] + (d.at[b2] - d.at[a]) * ff);
       });
-      if (seg.length >= 4) barLayer.add(new Konva.Line({ points: seg, stroke: '#a78bfa', strokeWidth: 1.6 }));
-      v.forEach(function (y, i) { barLayer.add(new Konva.Circle({ x: X(i), y: Y(y), radius: i === k ? 4.5 : 2, fill: i === k ? '#fde047' : (i < k ? '#a78bfa' : 'rgba(255,255,255,0.35)') })); });
     }
     var start = Date.now(), cap = '';
     function render() {
       var now = (Date.now() - start) * speed;
-      barLayer.destroyChildren(); cap = ''; hud = null;
+      barLayer.destroyChildren(); cap = '';
       //  시작 자리 (점선) — 끝날 때까지 남겨 얼마나 움직였는지 보이게
       (proc.bars || []).forEach(function (b) { var ip = init[b.id]; if (ip && ip.length > 1) ghost(polyPoints(ip, T)); });
       var joinOf = {}; ph.forEach(function (p) { if (p.kind === 'join') joinOf[p.bi] = p; });
@@ -1191,7 +1300,7 @@
           if (J && now >= J.t0 && fin && fin.pts && fin.pts[p.k + 1]) { q = lerp4(q, segOf(fin.pts, p.k), Math.min(1, (now - J.t0) / J.dur)); cap = b.id + ' — 조각들을 꺾임점에서 잇는다'; }
           addBar(seg4(q), b.dia, T, active ? '#FFB020' : TRE_COLOR, active ? 0.35 : 0);
           if (active) { cap = b.id + ' · 조각 ' + (p.label || (p.k + 1)) + ' — 시작 자리 → 면 (반복 ' + (p.iter || 0) + '회' + ((p.rest && p.rest.length) ? ' · 앉은 면 ' + p.rest[0] : '') + ')';
-            if (p.J && p.J.length) { var e0 = seg4(p.path[0]), e1 = seg4(p.path[p.path.length - 1]); hud = { title: b.id + ' · 조각 ' + (p.label || (p.k + 1)), J: p.J, S: p.S, k: (p.k0 || 0) + (p._k || 0), ph: p, at: [(e0[0] + e0[2] + e1[0] + e1[2]) / 4, (e0[1] + e0[3] + e1[1] + e1[3]) / 4] }; } }
+          }
         });
       });
       (proc.long || []).forEach(function (g, gi) {
@@ -1217,11 +1326,9 @@
           barLayer.add(new Konva.Circle({ x: c[0], y: c[1], radius: r * 1.9 + 3, fill: 'rgba(255,176,32,0.30)' }));
           barLayer.add(new Konva.Circle({ x: c[0], y: c[1], radius: r, fill: '#FFB020', stroke: '#7c4a03', strokeWidth: Math.max(0.8, r * 0.2) })); });
         if (!done) { var s1 = p.seg[k - 1];
-          cap = g.id + ' (종방향 ' + to.length + '개) · 걸음 ' + k + ' / ' + (fr.length - 1) + ' — 철근 ' + s1.n + '개가 ' + (s1.mx >= 10 ? Math.round(s1.mx) : Math.round(s1.mx * 10) / 10) + ' mm 이동';
-          if (g.J && g.path && g.J.length === g.path.length) { var sx = 0, sy = 0, nn = 0; [fr[0], to].forEach(function (F) { F.forEach(function (q) { var c9 = T(q); sx += c9[0]; sy += c9[1]; nn++; }); });
-            hud = { title: g.id + ' · 종방향 ' + to.length + '개 한 줄', J: g.J, S: g.S, k: ff >= 0.999 ? p.idx[k] : p.idx[k - 1], ph: p, at: [sx / nn, sy / nn] }; } }
+          cap = g.id + ' (종방향 ' + to.length + '개) · 걸음 ' + k + ' / ' + (fr.length - 1) + ' — 철근 ' + s1.n + '개가 ' + (s1.mx >= 10 ? Math.round(s1.mx) : Math.round(s1.mx * 10) / 10) + ' mm 이동'; }
       });
-      drawHud();
+      jTick(now);
       //  끝 — 종방향 줄이 있으면 시작 자리 · 지나온 길을 잠깐 남겨 보여 준 뒤 보통의 결과 그림으로
       var hold = (proc.long && proc.long.length) ? 1800 * speed : 400;
       if (now >= total && !cap && hold > 400) cap = '끝 — 점선 = 시작 자리 · 주황 선 = 지나온 길';

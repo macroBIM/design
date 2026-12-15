@@ -393,22 +393,56 @@
     }
     if (st === 'run') jPaneGraph(r, pos, Jv);
   }
-  //  움직이는 줄의 J 그래프 (log) — pos = 촘촘히 편 번호 위의 지금 자리
+  function fTick(e) { if (Math.abs(e - Math.round(e)) > 1e-9) return fJ(Math.pow(10, e)); e = Math.round(e); if (e >= 0) return Math.pow(10, e).toLocaleString('en-US'); if (e >= -3) return Math.pow(10, e).toFixed(-e); return '1e' + e; }
+  //  움직이는 줄의 J 그래프 (log) — 단계마다 차트 하나 (제목 · 가로축 「풀이 걸음」 · 세로축 「J (log 눈금)」).
+  //  세로축 범위는 한 줄 안에서 같다 — 단계끼리 높이를 그대로 견준다. pos = 촘촘히 편 번호 위의 지금 자리
   function jPaneGraph(r, pos, Jv) {
     if (!_jl || !_jl.graph) return;
-    var d = jDense(r), n = d.v.length; if (n < 2) { _jl.graph.innerHTML = ''; _jl.gk = null; return; }
-    var W = Math.max(220, (_jl.graph.clientWidth || 300)), H = 92, px = 8, py = 10;
+    var d = jDense(r), n = d.v.length; if (n < 1) { _jl.graph.innerHTML = ''; _jl.gk = null; return; }
     var ys = d.v.map(lg), lo = Math.min.apply(null, ys), hi = Math.max.apply(null, ys); if (!(hi > lo)) { lo -= 1; hi += 1; }
-    var X = function (i) { return px + i * (W - 2 * px) / (n - 1); }, Y = function (y) { return py + (H - 2 * py) * (1 - (y - lo) / (hi - lo)); };
+    var H = 128, pl = 60, pr = 10, pt = 8, pb = 34;   // 왼쪽 = 세로 눈금값 + 세로축 제목, 아래 = 가로 눈금값 + 가로축 제목
+    var Y = function (y) { return pt + (H - pt - pb) * (1 - (y - lo) / (hi - lo)); };
     if (_jl.gk !== r.key) {
-      var path = '', br = '';
-      ys.forEach(function (y, i) { var nw = i > 0 && d.st[i] !== d.st[i - 1]; path += (i && !nw ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(y).toFixed(1) + ' '; if (nw) { var xb = (X(i) + X(i - 1)) / 2; br += '<line x1="' + xb.toFixed(1) + '" y1="' + py + '" x2="' + xb.toFixed(1) + '" y2="' + (H - py) + '" stroke="rgba(255,255,255,0.35)" stroke-dasharray="3 3"/>'; } });
-      var dots = ''; d.at.forEach(function (i) { dots += '<circle cx="' + X(i).toFixed(1) + '" cy="' + Y(ys[i]).toFixed(1) + '" r="2.2" fill="#a78bfa"/>'; });
-      _jl.graph.innerHTML = '<div style="color:#cbd5e1;font-size:11.5px;margin-bottom:2px"><b>' + esc(r.id) + '</b> · ' + esc(r.part) + ' — J 변화 (log 눈금 · 점 = 풀이의 걸음 · 세로 점선 = 단계 바뀜)</div>' +
-        '<svg width="' + W + '" height="' + H + '" style="display:block;background:rgba(255,255,255,0.05);border-radius:6px"><path d="' + path + '" fill="none" stroke="#a78bfa" stroke-width="1.6"/>' + br + dots + '<circle class="jl-now" r="5" fill="#fde047" stroke="#0f1b2d" stroke-width="1.5"/></svg>';
-      _jl.gk = r.key;
+      //  단계 묶음 : 촘촘히 편 번호 [i0, i1] 이 같은 단계
+      var gs = [];
+      d.st.forEach(function (s, i) { var g = gs[gs.length - 1]; if (!g || g.s !== s) gs.push({ s: s, i0: i, i1: i }); else g.i1 = i; });
+      var tot = (_jl.graph.clientWidth || 300), per = Math.floor((tot - 8 * (gs.length - 1)) / gs.length) - 2, W = Math.max(150, per);
+      //  세로 눈금 : 10 의 거듭제곱 자리 (많으면 솎는다), 없으면 위 · 아래 끝 값
+      var tk = []; for (var e = Math.ceil(lo - 1e-9); e <= Math.floor(hi + 1e-9); e++) tk.push(e);
+      while (tk.length > 4) tk = tk.filter(function (v, i) { return i % 2 === 0; });
+      if (tk.length < 2) tk = [lo, hi];
+      var html = '<div style="color:#cbd5e1;font-size:11.5px;margin-bottom:4px"><b>' + esc(r.id) + '</b> · ' + esc(r.part) + ' — 단계마다 J 변화 (점 = 풀이의 걸음 · 세로축 범위는 단계끼리 같다)</div><div style="display:flex;flex-wrap:wrap;gap:8px">';
+      gs.forEach(function (g, gi) {
+        var m = g.i1 - g.i0, X = function (i) { return m ? pl + (i - g.i0) * (W - pl - pr) / m : (pl + W - pr) / 2; };
+        g.X = X;
+        var path = ''; for (var i = g.i0; i <= g.i1; i++) path += (i === g.i0 ? 'M' : 'L') + X(i).toFixed(1) + ' ' + Y(ys[i]).toFixed(1) + ' ';
+        var steps = []; d.at.forEach(function (ix, k) { if (ix >= g.i0 && ix <= g.i1) steps.push({ ix: ix, k: k }); });
+        var dots = '', xt = '';
+        var lab = steps.length <= 6 ? steps : [steps[0], steps[steps.length - 1]];
+        steps.forEach(function (s) { dots += '<circle cx="' + X(s.ix).toFixed(1) + '" cy="' + Y(ys[s.ix]).toFixed(1) + '" r="2.4" fill="#a78bfa"/>'; });
+        lab.forEach(function (s) { xt += '<text x="' + X(s.ix).toFixed(1) + '" y="' + (H - pb + 12) + '" fill="#94a3b8" font-size="9.5" text-anchor="middle">' + (s.k + 1) + '</text>'; });
+        var grid = '';
+        tk.forEach(function (v) { var yy = Y(v).toFixed(1); grid += '<line x1="' + pl + '" y1="' + yy + '" x2="' + (W - pr) + '" y2="' + yy + '" stroke="rgba(255,255,255,0.08)"/><text x="' + (pl - 4) + '" y="' + (+yy + 3) + '" fill="#94a3b8" font-size="9.5" text-anchor="end">' + esc(fTick(v)) + '</text>'; });
+        var axes = '<line x1="' + pl + '" y1="' + pt + '" x2="' + pl + '" y2="' + (H - pb) + '" stroke="rgba(255,255,255,0.35)"/><line x1="' + pl + '" y1="' + (H - pb) + '" x2="' + (W - pr) + '" y2="' + (H - pb) + '" stroke="rgba(255,255,255,0.35)"/>';
+        var ttl = '<text x="' + ((pl + W - pr) / 2).toFixed(1) + '" y="' + (H - 4) + '" fill="#cbd5e1" font-size="10" text-anchor="middle">풀이 걸음</text>' +
+                  '<text transform="translate(10 ' + ((pt + H - pb) / 2).toFixed(1) + ') rotate(-90)" fill="#cbd5e1" font-size="10" text-anchor="middle">J (log 눈금)</text>';
+        var a = steps.length ? steps[0].k + 1 : 0, b = steps.length ? steps[steps.length - 1].k + 1 : 0;
+        var head = '<b style="color:#e2e8f0">' + g.s + '단계</b> <span style="color:#94a3b8">· 걸음 ' + (a === b ? a : a + '–' + b) + '</span><br><span style="color:#94a3b8">J ' + esc(fJ(d.v[g.i0])) + ' → ' + esc(fJ(d.v[g.i1])) + '</span>';
+        html += '<div style="width:' + W + 'px"><div style="font-size:11px;line-height:1.35;margin-bottom:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + head + '</div>' +
+          '<svg width="' + W + '" height="' + H + '" style="display:block;background:rgba(255,255,255,0.05);border-radius:6px">' + grid + axes + ttl + xt +
+          '<path d="' + path + '" fill="none" stroke="#a78bfa" stroke-width="1.6"/>' + dots + '<circle class="jl-now" data-g="' + gi + '" r="5" fill="#fde047" stroke="#0f1b2d" stroke-width="1.5" style="display:none"/></svg></div>';
+      });
+      _jl.graph.innerHTML = html + '</div>';
+      _jl.gs = gs; _jl.gk = r.key;
     }
-    var now = _jl.graph.querySelector('.jl-now'); if (now && Jv != null) { now.setAttribute('cx', X(Math.max(0, Math.min(n - 1, pos))).toFixed(1)); now.setAttribute('cy', Y(lg(Jv)).toFixed(1)); }
+    if (Jv == null || !_jl.gs) return;
+    var p = Math.max(0, Math.min(n - 1, pos)), pi = Math.round(p), cur = 0;
+    _jl.gs.forEach(function (g, gi) { if (pi >= g.i0 && pi <= g.i1) cur = gi; });
+    Array.prototype.forEach.call(_jl.graph.querySelectorAll('.jl-now'), function (c) {
+      var gi = +c.getAttribute('data-g'), g = _jl.gs[gi];
+      if (gi !== cur) { c.style.display = 'none'; return; }
+      c.style.display = ''; c.setAttribute('cx', g.X(Math.max(g.i0, Math.min(g.i1, p))).toFixed(1)); c.setAttribute('cy', Y(lg(Jv)).toFixed(1));
+    });
   }
   //  재생이 아닐 때 — 모든 줄을 끝 값으로
   function jPaneFinal(data) {

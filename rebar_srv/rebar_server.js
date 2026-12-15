@@ -160,7 +160,7 @@
 
   // ── 상태 ──
   var stage, layer, barLayer, elevStage, elevLayer, animTimer = null, elevTimer = null;
-  var _excelData = null, _last = null, _busy = false, _queued = null;
+  var _excelData = null, _last = null, _busy = false, _queued = null, _curT = null;
   //  2D 뷰(줌/팬) — 스테이지를 스케일하지 않고 **다시 그린다**. 그래서 선 두께가
   //  같이 커지지 않고(외곽선은 크리스프 2px 유지) 간격·철근만 커진다 = CAD 식 줌.
   var _view = { k: 1, dx: 0, dy: 0 };
@@ -411,7 +411,7 @@
       var tk = []; for (var e = Math.ceil(lo - 1e-9); e <= Math.floor(hi + 1e-9); e++) tk.push(e);
       while (tk.length > 4) tk = tk.filter(function (v, i) { return i % 2 === 0; });
       if (tk.length < 2) tk = [lo, hi];
-      var html = '<div style="color:#cbd5e1;font-size:11.5px;margin-bottom:4px"><b>' + esc(r.id) + '</b> · ' + esc(r.part) + ' — 단계마다 J 변화 (점 = 풀이의 걸음 · 세로축 범위는 단계끼리 같다)</div><div style="display:flex;flex-wrap:wrap;gap:8px">';
+      var html = '<div style="color:#cbd5e1;font-size:11.5px;margin-bottom:4px"><b>' + esc(r.id) + '</b> · ' + esc(r.part) + ' — 단계마다 J 변화 (점 = 풀이의 걸음 · 세로축 범위는 단계끼리 같다)<br><span style="color:#94a3b8">차트를 누르거나 누른 채 끌면 왼쪽 그림이 그 자리의 철근 위치로 바뀝니다.</span> <a href="#" class="jl-reset" style="color:#93c5fd">끝 그림으로</a></div><div style="display:flex;flex-wrap:wrap;gap:8px">';
       gs.forEach(function (g, gi) {
         var m = g.i1 - g.i0, X = function (i) { return m ? pl + (i - g.i0) * (W - pl - pr) / m : (pl + W - pr) / 2; };
         g.X = X;
@@ -429,11 +429,12 @@
         var a = steps.length ? steps[0].k + 1 : 0, b = steps.length ? steps[steps.length - 1].k + 1 : 0;
         var head = '<b style="color:#e2e8f0">' + g.s + '단계</b> <span style="color:#94a3b8">· 걸음 ' + (a === b ? a : a + '–' + b) + '</span><br><span style="color:#94a3b8">J ' + esc(fJ(d.v[g.i0])) + ' → ' + esc(fJ(d.v[g.i1])) + '</span>';
         html += '<div style="width:' + W + 'px"><div style="font-size:11px;line-height:1.35;margin-bottom:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + head + '</div>' +
-          '<svg width="' + W + '" height="' + H + '" style="display:block;background:rgba(255,255,255,0.05);border-radius:6px">' + grid + axes + ttl + xt +
+          '<svg class="jl-svg" data-g="' + gi + '" width="' + W + '" height="' + H + '" style="display:block;background:rgba(255,255,255,0.05);border-radius:6px;cursor:crosshair;touch-action:none">' + grid + axes + ttl + xt +
           '<path d="' + path + '" fill="none" stroke="#a78bfa" stroke-width="1.6"/>' + dots + '<circle class="jl-now" data-g="' + gi + '" r="5" fill="#fde047" stroke="#0f1b2d" stroke-width="1.5" style="display:none"/></svg></div>';
       });
       _jl.graph.innerHTML = html + '</div>';
       _jl.gs = gs; _jl.gk = r.key;
+      jScrubBind(r, W, pl, pr);
     }
     if (Jv == null || !_jl.gs) return;
     var p = Math.max(0, Math.min(n - 1, pos)), pi = Math.round(p), cur = 0;
@@ -443,6 +444,79 @@
       if (gi !== cur) { c.style.display = 'none'; return; }
       c.style.display = ''; c.setAttribute('cx', g.X(Math.max(g.i0, Math.min(g.i1, p))).toFixed(1)); c.setAttribute('cy', Y(lg(Jv)).toFixed(1));
     });
+  }
+  //  J 차트를 누르거나 끌면 — 그 자리(촘촘한 번호 i)의 철근 위치를 왼쪽 그림에 (재생 중이면 재생을 멈춘다)
+  function jScrubBind(r, W, pl, pr) {
+    var g0 = _jl.graph, rs = g0.querySelector('.jl-reset');
+    if (rs) rs.onclick = function (e) { e.preventDefault(); if (_last) draw(_last, true); };
+    Array.prototype.forEach.call(g0.querySelectorAll('.jl-svg'), function (svg) {
+      var g = _jl.gs[+svg.getAttribute('data-g')], down = false;
+      var go = function (e) {
+        var bx = svg.getBoundingClientRect(), m = g.i1 - g.i0, x = e.clientX - bx.left;
+        var i = m ? g.i0 + Math.max(0, Math.min(1, (x - pl) / (W - pl - pr))) * m : g.i0;
+        jScrubTo(r, i);
+      };
+      svg.addEventListener('pointerdown', function (e) { down = true; try { svg.setPointerCapture(e.pointerId); } catch (er) {} go(e); });
+      svg.addEventListener('pointermove', function (e) { if (down) go(e); });
+      svg.addEventListener('pointerup', function () { down = false; });
+      svg.addEventListener('pointercancel', function () { down = false; });
+    });
+  }
+  function jScrubTo(r, i) {
+    var data = _last, T = _curT; if (!data || !T || !barLayer || !_jl) return;
+    if (animTimer) stopAnim();
+    var d = jDense(r), n = d.v.length; i = Math.max(0, Math.min(n - 1, i));
+    //  걸음 a (d.at[a] <= i) 와 다음 걸음까지의 비율 ff — 같은 단계 안에서만 잇는다
+    var a = 0; while (a + 1 < d.at.length && d.at[a + 1] <= i + 1e-9) a++;
+    var b = Math.min(d.at.length - 1, a + 1), span = d.at[b] - d.at[a], ff = (b > a && span > 0 && r.S[a] === r.S[b]) ? (i - d.at[a]) / span : 0;
+    if (ff < 0) ff = 0; if (ff > 1) ff = 1;
+    var i0 = Math.floor(i), i1 = Math.min(n - 1, i0 + 1), u = i - i0, v0 = d.v[i0], v1 = d.v[i1];
+    var Jv = (v0 != null && v1 != null) ? v0 + (v1 - v0) * u : (v0 != null ? v0 : v1);
+    //  끝 그림을 깔고, 고른 줄만 그 자리로 바꿔 그린다
+    barLayer.destroyChildren();
+    var isL = r.key.charAt(0) === 'l', gi = isL ? +r.key.slice(1) : -1, g = isL ? (data.proc.long || [])[gi] : null;
+    if (data.kind === 'girder') drawParam(data, T);
+    if (data.kind === 'girder' && data.prims && data.prims.length) drawPrims(data, T); else drawBarsFinal(data.bars2d || [], T);
+    drawTiesFinal(data.ties2d || [], T);
+    drawLbarsFinal((data.lbars2d || []).filter(function (lb) { return !g || lb.id !== g.id; }), T);
+    var cap = r.id + ' · ' + r.part + ' — ' + (r.S[a] || 1) + '단계 · 걸음 ' + (a + 1) + (ff > 0.001 && ff < 0.999 ? '→' + (b + 1) : '') + ' / ' + d.at.length + ' · J ' + fJ(Jv);
+    if (isL && g && g.path && g.path.length === r.J.length) {
+      var A = g.path[a], B = g.path[b], rr = Math.max(1.2, T.s * (g.dia || 13) / 2);
+      var cur = A.map(function (q, k) { return [q[0] + (B[k][0] - q[0]) * ff, q[1] + (B[k][1] - q[1]) * ff]; });
+      g.path[0].forEach(function (q) { var c0 = T(q); barLayer.add(new Konva.Circle({ x: c0[0], y: c0[1], radius: rr, stroke: 'rgba(255,255,255,0.6)', strokeWidth: 1, dash: [3, 3] })); });   // 시작 자리 (점선)
+      cur.forEach(function (q, k) {   // 지나온 길 (주황 선)
+        var pts = []; for (var m = 0; m <= a; m++) { var c1 = T(g.path[m][k]); pts.push(c1[0], c1[1]); }
+        var c2 = T(q); pts.push(c2[0], c2[1]);
+        if (pts.length >= 4) barLayer.add(new Konva.Line({ points: pts, stroke: 'rgba(255,176,32,0.85)', strokeWidth: Math.max(1.6, rr * 0.38), lineCap: 'round', lineJoin: 'round' }));
+      });
+      cur.forEach(function (q) { var c = T(q);   // 지금 자리 (주황 + 빛무리)
+        barLayer.add(new Konva.Circle({ x: c[0], y: c[1], radius: rr * 1.9 + 3, fill: 'rgba(255,176,32,0.30)' }));
+        barLayer.add(new Konva.Circle({ x: c[0], y: c[1], radius: rr, fill: '#FFB020', stroke: '#7c4a03', strokeWidth: Math.max(0.8, rr * 0.2) })); });
+      cap += ' · x = ' + cur.map(function (q) { return Math.round(q[0] * 10) / 10; }).join(' ');
+    } else if (!isL) {
+      var mm = r.key.match(/^s(\d+)_(\d+)$/), sb = mm ? (data.proc.bars || [])[+mm[1]] : null, sg = sb ? (sb.segs || [])[+mm[2]] : null;
+      if (sg && sg.path && sg.path.length === r.J.length) {
+        var P0 = sg.path[a], P1 = sg.path[b], q4 = P0.map(function (x, k) { return x + (P1[k] - x) * ff; });
+        var s0 = sg.path[0], ga = T([s0[0], s0[1]]), gb = T([s0[2], s0[3]]);
+        barLayer.add(new Konva.Line({ points: [ga[0], ga[1], gb[0], gb[1]], stroke: 'rgba(255,255,255,0.55)', strokeWidth: 1, dash: [6, 5] }));   // 시작 자리 (점선)
+        var qa = T([q4[0], q4[1]]), qb = T([q4[2], q4[3]]);
+        addBar([qa[0], qa[1], qb[0], qb[1]], sb.dia, T, '#FFB020', 0.35);
+      } else cap += ' (이 조각은 자리 기록이 없습니다)';
+    } else cap += ' (이 줄은 자리 기록이 없습니다)';
+    barLayer.add(new Konva.Text({ x: 12, y: stage.height() - 28, text: 'J 그래프 · ' + cap, fontSize: 13, fill: '#ffffff', fontFamily: 'inherit' }));
+    barLayer.draw();
+    //  표 : 다른 줄은 끝 값, 고른 줄은 「보는 중 n단계」 와 그 자리의 J (재생을 멈췄어도 표가 멈춘 순간에 남지 않게)
+    _jl.rows.forEach(function (q) {
+      var c = _jl.cells[q.key]; if (!c) return;
+      if (q.key !== r.key) { jPaneSet(q, 'done', q.J.length ? q.J[q.J.length - 1] : null, q.S.length ? q.S[q.S.length - 1] : 1); return; }
+      c._sig = 'scrub';
+      c.st.innerHTML = '<b style="color:#93c5fd">보는 중</b> <span style="color:#94a3b8">' + (r.S[a] || 1) + '단계 · 걸음 ' + (a + 1) + '</span>';
+      c.j.textContent = fJ(Jv); c.j.style.color = '#93c5fd';
+      var w = Jv == null ? 0 : Math.max(0, Math.min(1, (lg(Jv) - _jl.lo) / (_jl.hi - _jl.lo)));
+      c.bar.style.width = (w * 100).toFixed(1) + '%'; c.bar.style.background = '#93c5fd';
+      c.tr.style.background = 'rgba(147,197,253,0.12)';
+    });
+    jPaneGraph(r, i, Jv);
   }
   //  재생이 아닐 때 — 모든 줄을 끝 값으로
   function jPaneFinal(data) {
@@ -1089,7 +1163,7 @@
     (data.anim || []).forEach(function (a) { (a.frames || []).forEach(function (fr) { fr.forEach(function (s) { all.push([s[0], s[1]]); if (s.length >= 4) all.push([s[2], s[3]]); }); }); });
     if (hasProc(data)) Object.keys(data.jinit || {}).forEach(function (k) { (data.jinit[k] || []).forEach(function (p) { all.push(p); }); });   // 시작 자리도 화면 안에
     if (!all.length) { layer.draw(); barLayer.draw(); drawElev(data); return; }
-    var T = fitView(all);
+    var T = fitView(all); _curT = T;
     drawGrid(T);   // 보이는 화면 전체를 채우는 격자 + 원점 십자
     //  원본 격벽 2D 팔레트(#41699b 바탕) : 외곽·개구부 흰선, 덕트 분홍(#FF61E6)
     if (sec.outer) layer.add(new Konva.Line({ points: polyPoints(sec.outer, T), stroke: '#ffffff', strokeWidth: 2, closed: true, lineJoin: 'round' }));

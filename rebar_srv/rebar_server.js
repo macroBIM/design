@@ -320,10 +320,14 @@
   //  값 : 서버가 걸음마다 적은 J(proc.*.J) + 눈에 보이는 걸음 사이를 곧게 이은 자리의 J(proc.*.M). 화면은 그 사이만 잇는다.
   function jRowsOf(data) {
     var rows = [];
-    ((data.proc && data.proc.bars) || []).forEach(function (b, bi) { (b.segs || []).forEach(function (sg, k) { rows.push({ key: 's' + bi + '_' + k, id: b.id, part: '조각 ' + (sg.label || (k + 1)), J: sg.J || [], S: sg.S || [], M: sg.M || [] }); }); });
-    ((data.proc && data.proc.long) || []).forEach(function (g, gi) { rows.push({ key: 'l' + gi, id: g.id, part: '종방향 ' + ((g.path && g.path[0]) ? g.path[0].length : (g.from || []).length) + '개 한 줄', J: g.J || [], S: g.S || [], M: g.M || [] }); });
+    ((data.proc && data.proc.bars) || []).forEach(function (b, bi) { (b.segs || []).forEach(function (sg, k) { rows.push({ key: 's' + bi + '_' + k, id: b.id, part: '조각 ' + (sg.label || (k + 1)), J: sg.J || [], S: sg.S || [], M: sg.M || [], P: sg.P || null }); }); });
+    ((data.proc && data.proc.long) || []).forEach(function (g, gi) { rows.push({ key: 'l' + gi, id: g.id, part: '종방향 ' + ((g.path && g.path[0]) ? g.path[0].length : (g.from || []).length) + '개 한 줄', J: g.J || [], S: g.S || [], M: g.M || [], P: g.P || null }); });
     return rows;
   }
+  //  단계 번호 → 필드 이름 (서버가 proc.*.P 로 준다 : CAF · HAF · APF · APF · escape … · 간격 맞추기). 없으면(엔진을 올리기 전 서버) 「n단계」
+  //  CAF = concrete attraction field (콘크리트 면으로 끌려가 피복 자리에 앉기) · HAF = hook attraction field (갈고리가 걸 종방향 철근으로)
+  //  APF = artificial potential field (다른 철근 · 덕트는 밀고 절곡부 주머니는 당겨 자리 잡기)
+  function phName(P, s) { var p = P && s != null ? P[s] : null; return p ? p : (s || 1) + '단계'; }
   var lg = function (q) { return Math.log(Math.max(q == null || !isFinite(q) ? 0 : q, 0) + 1e-6) / Math.LN10; };
   //  걸음 a → b 사이 진행 ff(0~1) 에서의 J : 사이 값(M)이 있으면 그 값들을 잇고, 단계가 바뀌는 자리(식의 항이 달라진다)는 닿은 뒤에 바꾼다
   function jBetween(r, a, b, ff) {
@@ -368,7 +372,7 @@
          '<div style="margin-top:8px;color:#94a3b8;font-size:11.5px;line-height:1.6">J = 어긋난 양의 제곱을 더한 값. ' +
          (hasMid ? '철근이 움직이는 동안의 값은 걸음 사이를 곧게 이은 자리에서 서버가 계산한 J 다.'
                  : '<span style="color:#fbbf24">이 서버는 걸음 사이의 J 를 주지 않는다 — 움직이는 동안의 값은 앞뒤 두 걸음의 J 를 이은 것이고 계산한 값이 아니다 (서버 엔진을 올리면 계산한 값이 나온다).</span>') +
-         ' 단계가 바뀌면 J 에 들어가는 항이 달라져(장애물 · 절곡부 자리 항이 켜진다) 값이 뛸 수 있다.</div>';
+         ' 필드가 바뀌면(CAF · HAF → APF) J 에 들어가는 항이 달라져(장애물 · 절곡부 자리 항이 켜진다) 값이 뛸 수 있다.</div>';
     box.innerHTML = h;
     var cells = {};
     var byKey = {}; rows.forEach(function (r) { byKey[r.key] = r; });
@@ -386,7 +390,7 @@
     var sig = st + '|' + (Jv == null ? '' : Jv.toPrecision(5)) + '|' + stage;
     if (c._sig !== sig) {
       c._sig = sig;
-      c.st.innerHTML = st === 'run' ? '<b style="color:#fde047">움직이는 중</b> <span style="color:#94a3b8">' + (stage || 1) + '단계</span>' : (st === 'done' ? '<span style="color:#86efac">끝</span>' : '<span style="color:#64748b">기다림</span>');
+      c.st.innerHTML = st === 'run' ? '<b style="color:#fde047">움직이는 중</b> <span style="color:#94a3b8">' + esc(phName(r.P, stage)) + '</span>' : (st === 'done' ? '<span style="color:#86efac">끝</span>' : '<span style="color:#64748b">기다림</span>');
       c.j.textContent = fJ(Jv); c.j.style.color = st === 'run' ? '#fde047' : (st === 'done' ? '#e2e8f0' : '#64748b');
       var w = Jv == null ? 0 : Math.max(0, Math.min(1, (lg(Jv) - _jl.lo) / (_jl.hi - _jl.lo)));
       c.bar.style.width = (w * 100).toFixed(1) + '%'; c.bar.style.background = st === 'run' ? '#fde047' : (st === 'done' ? '#86efac' : '#475569');
@@ -407,13 +411,13 @@
     if (_jl.gk !== r.key) {
       //  단계 묶음 : 촘촘히 편 번호 [i0, i1] 이 같은 단계
       var gs = [];
-      d.st.forEach(function (s, i) { var g = gs[gs.length - 1]; if (!g || g.s !== s) gs.push({ s: s, i0: i, i1: i }); else g.i1 = i; });
+      d.st.forEach(function (s, i) { var nm = phName(r.P, s), g = gs[gs.length - 1]; if (!g || g.s !== nm) gs.push({ s: nm, i0: i, i1: i }); else g.i1 = i; });   // 같은 필드가 잇달으면(배정이 바뀌어 다시 내려감) 한 차트
       var tot = (_jl.graph.clientWidth || 300), per = Math.floor((tot - 8 * (gs.length - 1)) / gs.length) - 2, W = Math.max(150, per);
       //  세로 눈금 : 10 의 거듭제곱 자리 (많으면 솎는다), 없으면 위 · 아래 끝 값
       var tk = []; for (var e = Math.ceil(lo - 1e-9); e <= Math.floor(hi + 1e-9); e++) tk.push(e);
       while (tk.length > 4) tk = tk.filter(function (v, i) { return i % 2 === 0; });
       if (tk.length < 2) tk = [lo, hi];
-      var html = '<div style="color:#cbd5e1;font-size:11.5px;margin-bottom:4px"><b>' + esc(r.id) + '</b> · ' + esc(r.part) + ' — 단계마다 J 변화 (큰 점 = 풀이의 걸음 · 작은 점 = 걸음 사이에서 서버가 계산한 J · 그 밖은 곧게 이은 선 · 세로축 범위는 단계끼리 같다)<br><span style="color:#94a3b8">차트를 누르거나 누른 채 끌면 왼쪽 그림이 그 자리의 철근 위치로 바뀝니다.</span> <a href="#" class="jl-reset" style="color:#93c5fd">끝 그림으로</a></div><div style="display:flex;flex-wrap:wrap;gap:8px">';
+      var html = '<div style="color:#cbd5e1;font-size:11.5px;margin-bottom:4px"><b>' + esc(r.id) + '</b> · ' + esc(r.part) + ' — 필드마다 J 변화 (CAF = 콘크리트 면으로 끌림 · HAF = 갈고리가 걸 종방향으로 끌림 · APF = 장애물은 밀고 절곡부 자리는 당김 · 큰 점 = 풀이의 걸음 · 작은 점 = 걸음 사이에서 서버가 계산한 J · 그 밖은 곧게 이은 선 · 세로축 범위는 차트끼리 같다)<br><span style="color:#94a3b8">차트를 누르거나 누른 채 끌면 왼쪽 그림이 그 자리의 철근 위치로 바뀝니다.</span> <a href="#" class="jl-reset" style="color:#93c5fd">끝 그림으로</a></div><div style="display:flex;flex-wrap:wrap;gap:8px">';
       gs.forEach(function (g, gi) {
         var m = g.i1 - g.i0, X = function (i) { return m ? pl + (i - g.i0) * (W - pl - pr) / m : (pl + W - pr) / 2; };
         g.X = X;
@@ -431,7 +435,7 @@
         var ttl = '<text x="' + ((pl + W - pr) / 2).toFixed(1) + '" y="' + (H - 4) + '" fill="#cbd5e1" font-size="10" text-anchor="middle">풀이 걸음</text>' +
                   '<text transform="translate(10 ' + ((pt + H - pb) / 2).toFixed(1) + ') rotate(-90)" fill="#cbd5e1" font-size="10" text-anchor="middle">J (log 눈금)</text>';
         var a = steps.length ? steps[0].k + 1 : 0, b = steps.length ? steps[steps.length - 1].k + 1 : 0;
-        var head = '<b style="color:#e2e8f0">' + g.s + '단계</b> <span style="color:#94a3b8">· 걸음 ' + (a === b ? a : a + '–' + b) + '</span><br><span style="color:#94a3b8">J ' + esc(fJ(d.v[g.i0])) + ' → ' + esc(fJ(d.v[g.i1])) + '</span>';
+        var head = '<b style="color:#e2e8f0">' + esc(g.s) + '</b> <span style="color:#94a3b8">· 걸음 ' + (a === b ? a : a + '–' + b) + '</span><br><span style="color:#94a3b8">J ' + esc(fJ(d.v[g.i0])) + ' → ' + esc(fJ(d.v[g.i1])) + '</span>';
         html += '<div style="width:' + W + 'px"><div style="font-size:11px;line-height:1.35;margin-bottom:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + head + '</div>' +
           '<svg class="jl-svg" data-g="' + gi + '" width="' + W + '" height="' + H + '" style="display:block;background:rgba(255,255,255,0.05);border-radius:6px;cursor:crosshair;touch-action:none">' + grid + axes + ttl + xt +
           '<path d="' + path + '" fill="none" stroke="#a78bfa" stroke-width="1.6"/>' + dots + '<circle class="jl-now" data-g="' + gi + '" r="5" fill="#fde047" stroke="#0f1b2d" stroke-width="1.5" style="display:none"/></svg></div>';
@@ -484,7 +488,7 @@
     if (data.kind === 'girder' && data.prims && data.prims.length) drawPrims(data, T); else drawBarsFinal(data.bars2d || [], T);
     drawTiesFinal(data.ties2d || [], T);
     drawLbarsFinal((data.lbars2d || []).filter(function (lb) { return !g || lb.id !== g.id; }), T);
-    var cap = r.id + ' · ' + r.part + ' — ' + (r.S[a] || 1) + '단계 · 걸음 ' + (a + 1) + (ff > 0.001 && ff < 0.999 ? '→' + (b + 1) : '') + ' / ' + d.at.length + ' · J ' + fJ(Jv);
+    var cap = r.id + ' · ' + r.part + ' — ' + phName(r.P, r.S[a]) + ' · 걸음 ' + (a + 1) + (ff > 0.001 && ff < 0.999 ? '→' + (b + 1) : '') + ' / ' + d.at.length + ' · J ' + fJ(Jv);
     if (isL && g && g.path && g.path.length === r.J.length) {
       var A = g.path[a], B = g.path[b], rr = Math.max(1.2, T.s * (g.dia || 13) / 2);
       var cur = A.map(function (q, k) { return [q[0] + (B[k][0] - q[0]) * ff, q[1] + (B[k][1] - q[1]) * ff]; });
@@ -515,7 +519,7 @@
       var c = _jl.cells[q.key]; if (!c) return;
       if (q.key !== r.key) { jPaneSet(q, 'done', q.J.length ? q.J[q.J.length - 1] : null, q.S.length ? q.S[q.S.length - 1] : 1); return; }
       c._sig = 'scrub';
-      c.st.innerHTML = '<b style="color:#93c5fd">보는 중</b> <span style="color:#94a3b8">' + (r.S[a] || 1) + '단계 · 걸음 ' + (a + 1) + '</span>';
+      c.st.innerHTML = '<b style="color:#93c5fd">보는 중</b> <span style="color:#94a3b8">' + esc(phName(r.P, r.S[a])) + ' · 걸음 ' + (a + 1) + '</span>';
       c.j.textContent = fJ(Jv); c.j.style.color = '#93c5fd';
       var w = Jv == null ? 0 : Math.max(0, Math.min(1, (lg(Jv) - _jl.lo) / (_jl.hi - _jl.lo)));
       c.bar.style.width = (w * 100).toFixed(1) + '%'; c.bar.style.background = '#93c5fd';
@@ -534,14 +538,14 @@
     if (!hasProc(data) || method() === 'param') { card.style.display = 'none'; return; }
     card.style.display = '';
     var th = 'style="background:#f1f5f9;padding:5px 6px;text-align:right;white-space:nowrap"', td = 'style="padding:4px 6px;text-align:right;border-bottom:1px solid #f1f5f9;font-variant-numeric:tabular-nums;white-space:nowrap"';
-    var row = function (name, part, rest, steps, J, S) {
-      var st = stagesOf(J, S), cell = st.map(function (x, i) { return '<span style="color:#64748b">' + (i + 1) + '단계</span> ' + fJ(x.a) + ' → <b>' + fJ(x.b) + '</b>'; }).join(' &nbsp;·&nbsp; ');
+    var row = function (name, part, rest, steps, J, S, P) {
+      var st = stagesOf(J, S), cell = st.map(function (x, i) { return '<span style="color:#64748b">' + esc(phName(P, x.s)) + '</span> ' + fJ(x.a) + ' → <b>' + fJ(x.b) + '</b>'; }).join(' &nbsp;·&nbsp; ');
       return '<tr><td ' + td + '>' + esc(name) + '</td><td ' + td + '>' + esc(part) + '</td><td ' + td + '>' + esc(rest) + '</td><td ' + td + '>' + steps + '</td><td ' + td + ' style="padding:4px 6px;text-align:left;border-bottom:1px solid #f1f5f9;font-variant-numeric:tabular-nums">' + (cell || '-') + '</td><td ' + td + '>' + sparkJ(J, S) + '</td></tr>';
     };
     var h = '<table style="width:100%;border-collapse:collapse;font-size:12px"><tr><th ' + th + '>철근</th><th ' + th + '>조각 / 줄</th><th ' + th + '>앉은 면</th><th ' + th + '>걸음 수</th><th ' + th + ' style="background:#f1f5f9;padding:5px 6px;text-align:left">J (시작 → 끝)</th><th ' + th + '>J 변화 (log 눈금)</th></tr>';
-    (data.proc.bars || []).forEach(function (b) { (b.segs || []).forEach(function (sg) { h += row(b.id, '조각 ' + (sg.label || ''), (sg.rest && sg.rest.length) ? sg.rest[0] : '면 없음', sg.iter || 0, sg.J, sg.S); }); });
-    (data.proc.long || []).forEach(function (g) { h += row(g.id, '종방향 ' + ((g.path && g.path[0]) ? g.path[0].length : (g.from || []).length) + '개 한 줄', '-', g.steps || 0, g.J, g.S); });
-    h += '</table><div style="font-size:12px;color:#64748b;margin-top:8px">J = 어긋난 양의 제곱을 더한 값 (피복에서 벗어난 양 · 덕트 순간격 부족 · 철근끼리 겹침 · 절곡부 자리 · 시작 자리에서 멀어진 양). 풀이는 <b>J 가 줄어드는 걸음만</b> 받아들이고, 더 줄지 않으면 멈춘다. 1단계 = 콘크리트 면만 보고 앉는다 · 2단계부터 = 덕트 · 다른 철근 · 절곡부까지 넣어 다시 푼다(항이 늘어 J 가 다시 커졌다가 줄어든다). 값은 서버 엔진이 계산 중에 적은 것 그대로다.</div>';
+    (data.proc.bars || []).forEach(function (b) { (b.segs || []).forEach(function (sg) { h += row(b.id, '조각 ' + (sg.label || ''), (sg.rest && sg.rest.length) ? sg.rest[0] : '면 없음', sg.iter || 0, sg.J, sg.S, sg.P); }); });
+    (data.proc.long || []).forEach(function (g) { h += row(g.id, '종방향 ' + ((g.path && g.path[0]) ? g.path[0].length : (g.from || []).length) + '개 한 줄', '-', g.steps || 0, g.J, g.S, g.P); });
+    h += '</table><div style="font-size:12px;color:#64748b;margin-top:8px">J = 어긋난 양의 제곱을 더한 값 (피복에서 벗어난 양 · 덕트 순간격 부족 · 철근끼리 겹침 · 절곡부 자리 · 시작 자리에서 멀어진 양). 풀이는 <b>J 가 줄어드는 걸음만</b> 받아들이고, 더 줄지 않으면 멈춘다. CAF = 콘크리트 면으로 끌려가 피복 자리에 앉는다(concrete attraction field) · HAF = 갈고리가 걸 종방향 철근으로 끌려간다(hook attraction field) · APF = 덕트 · 다른 철근은 밀고 절곡부 자리는 당겨 자리를 잡는다(artificial potential field — 항이 늘어 J 가 다시 커졌다가 줄어든다) · 간격 맞추기 = 한 면에 한 줄로 앉은 종방향의 간격을 정확히(면 위 최소값). 값은 서버 엔진이 계산 중에 적은 것 그대로다.</div>';
     body.innerHTML = h;
   }
   function pcmpHTML(c, noIds) {

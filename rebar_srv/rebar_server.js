@@ -335,6 +335,8 @@
     if (!m && r.S[a] !== r.S[b]) return J[a];
     var v = [J[a]].concat(m || [], [J[b]]), x = ff * (v.length - 1), i = Math.min(v.length - 2, Math.floor(x)), u = x - i;
     if (v[i] == null || v[i + 1] == null) return v[i] != null ? v[i] : J[a];
+    //  log 눈금으로 잇는다 — 그래프의 선(log 눈금 위의 곧은 선) 위에 점이 오게. 0 이하가 섞이면 그냥 잇는다
+    if (v[i] > 0 && v[i + 1] > 0) return v[i] * Math.pow(v[i + 1] / v[i], u);
     return v[i] + (v[i + 1] - v[i]) * u;
   }
   //  한 줄의 J 를 촘촘히 편 것(걸음 + 사이 값) — 그래프용. at[k] = 걸음 k 가 놓인 번호
@@ -411,7 +413,7 @@
       var tk = []; for (var e = Math.ceil(lo - 1e-9); e <= Math.floor(hi + 1e-9); e++) tk.push(e);
       while (tk.length > 4) tk = tk.filter(function (v, i) { return i % 2 === 0; });
       if (tk.length < 2) tk = [lo, hi];
-      var html = '<div style="color:#cbd5e1;font-size:11.5px;margin-bottom:4px"><b>' + esc(r.id) + '</b> · ' + esc(r.part) + ' — 단계마다 J 변화 (점 = 풀이의 걸음 · 세로축 범위는 단계끼리 같다)<br><span style="color:#94a3b8">차트를 누르거나 누른 채 끌면 왼쪽 그림이 그 자리의 철근 위치로 바뀝니다.</span> <a href="#" class="jl-reset" style="color:#93c5fd">끝 그림으로</a></div><div style="display:flex;flex-wrap:wrap;gap:8px">';
+      var html = '<div style="color:#cbd5e1;font-size:11.5px;margin-bottom:4px"><b>' + esc(r.id) + '</b> · ' + esc(r.part) + ' — 단계마다 J 변화 (큰 점 = 풀이의 걸음 · 작은 점 = 걸음 사이에서 서버가 계산한 J · 그 밖은 곧게 이은 선 · 세로축 범위는 단계끼리 같다)<br><span style="color:#94a3b8">차트를 누르거나 누른 채 끌면 왼쪽 그림이 그 자리의 철근 위치로 바뀝니다.</span> <a href="#" class="jl-reset" style="color:#93c5fd">끝 그림으로</a></div><div style="display:flex;flex-wrap:wrap;gap:8px">';
       gs.forEach(function (g, gi) {
         var m = g.i1 - g.i0, X = function (i) { return m ? pl + (i - g.i0) * (W - pl - pr) / m : (pl + W - pr) / 2; };
         g.X = X;
@@ -419,6 +421,8 @@
         var steps = []; d.at.forEach(function (ix, k) { if (ix >= g.i0 && ix <= g.i1) steps.push({ ix: ix, k: k }); });
         var dots = '', xt = '';
         var lab = steps.length <= 6 ? steps : [steps[0], steps[steps.length - 1]];
+        var isStep = {}; steps.forEach(function (s) { isStep[s.ix] = 1; });
+        for (var q = g.i0; q <= g.i1; q++) if (!isStep[q] && d.v[q] != null) dots += '<circle cx="' + X(q).toFixed(1) + '" cy="' + Y(ys[q]).toFixed(1) + '" r="1.3" fill="#c4b5fd" opacity="0.8"/>';   // 걸음 사이 — 서버가 계산한 값
         steps.forEach(function (s) { dots += '<circle cx="' + X(s.ix).toFixed(1) + '" cy="' + Y(ys[s.ix]).toFixed(1) + '" r="2.4" fill="#a78bfa"/>'; });
         lab.forEach(function (s) { xt += '<text x="' + X(s.ix).toFixed(1) + '" y="' + (H - pb + 12) + '" fill="#94a3b8" font-size="9.5" text-anchor="middle">' + (s.k + 1) + '</text>'; });
         var grid = '';
@@ -465,13 +469,14 @@
   function jScrubTo(r, i) {
     var data = _last, T = _curT; if (!data || !T || !barLayer || !_jl) return;
     if (animTimer) stopAnim();
-    var d = jDense(r), n = d.v.length; i = Math.max(0, Math.min(n - 1, i));
+    //  누른 자리는 가장 가까운 「서버가 J 를 계산한 점」(걸음 · 걸음 사이 7 곳)에 맞춘다 — 그 점의 철근 자리와 J 가 서버 값 그대로다
+    //  (걸음 사이 값 M 은 두 걸음을 곧게 이은 선의 1/8 · 2/8 … 자리에서 계산했다 = 아래 ff 로 그리는 자리와 같다)
+    var d = jDense(r), n = d.v.length; i = Math.round(Math.max(0, Math.min(n - 1, i)));
     //  걸음 a (d.at[a] <= i) 와 다음 걸음까지의 비율 ff — 같은 단계 안에서만 잇는다
     var a = 0; while (a + 1 < d.at.length && d.at[a + 1] <= i + 1e-9) a++;
     var b = Math.min(d.at.length - 1, a + 1), span = d.at[b] - d.at[a], ff = (b > a && span > 0 && r.S[a] === r.S[b]) ? (i - d.at[a]) / span : 0;
     if (ff < 0) ff = 0; if (ff > 1) ff = 1;
-    var i0 = Math.floor(i), i1 = Math.min(n - 1, i0 + 1), u = i - i0, v0 = d.v[i0], v1 = d.v[i1];
-    var Jv = (v0 != null && v1 != null) ? v0 + (v1 - v0) * u : (v0 != null ? v0 : v1);
+    var Jv = d.v[i]; if (Jv == null) Jv = d.v[d.at[a]];
     //  끝 그림을 깔고, 고른 줄만 그 자리로 바꿔 그린다
     barLayer.destroyChildren();
     var isL = r.key.charAt(0) === 'l', gi = isL ? +r.key.slice(1) : -1, g = isL ? (data.proc.long || [])[gi] : null;

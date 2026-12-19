@@ -353,6 +353,7 @@
   var _jl = null;   // { rows, cells:{key:{tr,st,j,bar}}, lo, hi, graph }
   function jPaneMsg(t) { var box = el('jLive'); if (box) box.innerHTML = '<div style="color:#94a3b8;line-height:1.7;padding-top:6px">' + t + '</div>'; _jl = null; }
   function jPaneBuild(data) {
+    jRowStop();
     var box = el('jLive'); if (!box) return null;
     if (!hasProc(data)) { jPaneMsg(data && data.kind === 'girder' ? '이 풀이에는 J 기록이 없습니다.' : '상자 단면 경로에는 J 기록이 없습니다 — I/T · 사용자 단면에서 볼 수 있습니다.'); return null; }
     if (method() === 'param') { jPaneMsg('파라메트릭은 교점을 계산해 바로 그립니다 — J 가 없습니다.<br>「방법」을 CAF 로 바꾸면 철근마다 J 가 보입니다.'); return null; }
@@ -363,10 +364,11 @@
     var thS = 'font-weight:600;color:#94a3b8;padding:3px 6px;border-bottom:1px solid rgba(255,255,255,0.18);white-space:nowrap;';
     var th = function (t, w, al) { return '<th style="' + thS + 'width:' + w + ';text-align:' + (al || 'left') + '">' + t + '</th>'; };
     // 칸 너비를 고정한다 — 재생 중에 「움직이는 중 n단계」로 글자가 길어져도 표가 흔들리지 않게
-    var h = '<table style="width:100%;border-collapse:collapse;table-layout:fixed;font-variant-numeric:tabular-nums"><tr>' + th('철근', '11%') + th('조각 / 줄', '25%') + th('상태', '24%') + th('J (지금)', '17%', 'right') + th('크기 (log)', '23%') + '</tr>';
+    var h = '<table style="width:100%;border-collapse:collapse;table-layout:fixed;font-variant-numeric:tabular-nums"><tr>' + th('철근', '10%') + th('조각 / 줄', '23%') + th('상태', '23%') + th('J (지금)', '16%', 'right') + th('크기 (log)', '19%') + th('다시', '9%', 'center') + '</tr>';
     rows.forEach(function (r) {
       h += '<tr data-k="' + r.key + '"><td style="padding:4px 6px;font-weight:700">' + esc(r.id) + '</td><td style="padding:4px 6px;color:#cbd5e1;white-space:nowrap">' + esc(r.part) + '</td><td class="jl-st" style="padding:4px 6px;white-space:nowrap"></td>' +
-           '<td class="jl-j" style="padding:4px 6px;text-align:right;font-weight:700;white-space:nowrap"></td><td style="padding:4px 6px"><div style="height:8px;background:rgba(255,255,255,0.10);border-radius:4px;overflow:hidden"><div class="jl-bar" style="height:100%;width:0;border-radius:4px"></div></div></td></tr>';
+           '<td class="jl-j" style="padding:4px 6px;text-align:right;font-weight:700;white-space:nowrap"></td><td style="padding:4px 6px"><div style="height:8px;background:rgba(255,255,255,0.10);border-radius:4px;overflow:hidden"><div class="jl-bar" style="height:100%;width:0;border-radius:4px"></div></div></td>' +
+           '<td style="padding:2px 4px;text-align:center">' + (r.J.length > 1 ? '<button type="button" class="jl-re" title="이 철근만 시작 자리에서 끝까지 다시 보기" style="cursor:pointer;border:1px solid rgba(255,255,255,0.28);background:rgba(255,255,255,0.08);color:#e2e8f0;border-radius:4px;font-size:12px;line-height:1;padding:3px 7px">&#9654;</button>' : '') + '</td></tr>';
     });
     h += '</table><div id="jLiveGraph" style="margin-top:10px"></div>' +
          '<div style="margin-top:8px;color:#94a3b8;font-size:11.5px;line-height:1.6">J = 어긋난 양의 제곱을 더한 값. ' +
@@ -379,6 +381,7 @@
     Array.prototype.forEach.call(box.querySelectorAll('tr[data-k]'), function (tr) {
       var key = tr.getAttribute('data-k'); cells[key] = { tr: tr, st: tr.querySelector('.jl-st'), j: tr.querySelector('.jl-j'), bar: tr.querySelector('.jl-bar') };
       tr.style.cursor = 'pointer'; tr.title = '누르면 이 철근의 J 그래프';
+      var re = tr.querySelector('.jl-re'); if (re) re.onclick = function (e) { e.stopPropagation(); if (_jl) jRowPlay(byKey[key]); };   // 이 철근만 처음부터 다시
       tr.onclick = function () { if (animTimer || !_jl) return; var r = byKey[key], d = jDense(r); if (!r.J.length) return; _jl.gk = null; jPaneGraph(r, d.v.length - 1, r.J[r.J.length - 1]); };   // 재생 중이 아닐 때만
     });
     _jl = { rows: rows, cells: cells, lo: lo, hi: hi, graph: el('jLiveGraph'), gk: null };
@@ -470,7 +473,25 @@
       svg.addEventListener('pointercancel', function () { down = false; });
     });
   }
+  //  한 철근만 처음부터 다시 보기 (표의 ▶ · 2026-12-19) — 그 줄의 기록을 시작 자리부터 끝까지 jScrubTo 로 차례로 보여 준다.
+  //  다른 철근은 끝 자리에 그대로 둔다. 차트를 누르거나 · 다른 줄의 ▶ · [과정] · 다시 풀기가 오면 멈춘다.
+  var _rowPlay = null;
+  function jRowStop() { if (_rowPlay) { clearInterval(_rowPlay.id); _rowPlay = null; } }
+  function jRowPlay(r) {
+    jRowStop(); if (!r || !r.J.length) return;
+    var d = jDense(r), n = d.v.length, me = { id: null, own: false }, t0 = Date.now(), dur = Math.max(1800, Math.min(7000, d.at.length * 380));
+    var show = function (i) { me.own = true; try { jScrubTo(r, i); } finally { me.own = false; } };
+    _rowPlay = me; show(0);
+    if (n < 2) { _rowPlay = null; return; }
+    me.id = setInterval(function () {
+      if (_rowPlay !== me) { clearInterval(me.id); return; }
+      var f = Math.min(1, (Date.now() - t0 - 350) / dur); if (f < 0) f = 0;   // 시작 자리에서 잠깐 머문다
+      show(f * (n - 1));
+      if (f >= 1) { clearInterval(me.id); if (_rowPlay === me) _rowPlay = null; }
+    }, 40);
+  }
   function jScrubTo(r, i) {
+    if (_rowPlay && !_rowPlay.own) jRowStop();   // 사람이 차트를 눌렀다 — 다시 보기를 멈춘다
     var data = _last, T = _curT; if (!data || !T || !barLayer || !_jl) return;
     if (animTimer) stopAnim();
     //  누른 자리는 가장 가까운 「서버가 J 를 계산한 점」(걸음 · 걸음 사이 7 곳)에 맞춘다 — 그 점의 철근 자리와 J 가 서버 값 그대로다
@@ -531,7 +552,7 @@
   function jPaneFinal(data) {
     var jl = jPaneBuild(data); if (!jl) return;
     jl.rows.forEach(function (r) { jPaneSet(r, 'done', r.J.length ? r.J[r.J.length - 1] : null, r.S.length ? r.S[r.S.length - 1] : 1); });
-    if (jl.graph) jl.graph.innerHTML = '<div style="color:#94a3b8;font-size:11.5px">[과정] 을 누르면 철근이 움직이는 동안 그 철근의 J 가 따라 변합니다. 줄을 누르면 그 철근의 J 그래프를 봅니다.</div>';
+    if (jl.graph) jl.graph.innerHTML = '<div style="color:#94a3b8;font-size:11.5px">[과정] 을 누르면 철근이 움직이는 동안 그 철근의 J 가 따라 변합니다. 줄을 누르면 그 철근의 J 그래프를, ▶ 를 누르면 그 철근만 처음부터 다시 봅니다.</div>';
   }
   function renderProc(data) {
     var card = el('procCard'), body = el('procBody'); if (!card || !body) return;
